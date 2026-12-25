@@ -1,0 +1,16 @@
+# Local validation pipeline configuration for arda.
+# CI is enforced via .github/workflows/check.yml.
+
+verify:
+  tests_as_evidence:
+    policy: forbid
+    list_command: "find . -maxdepth 4 -not -path './.git/*' \\( -name 'tests' -o -name 'test' -o -name '*_test.*' -o -name '*.test.*' \\) -print"
+  no_surface: proceed
+
+pr:
+  template: .github/pull_request_template.md
+  appendix: minimal
+
+commands:
+  verify: "sh scripts/check-docs.sh"
+  lint: "sh -n scripts/check-docs.sh"

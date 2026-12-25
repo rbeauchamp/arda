@@ -1,0 +1,36 @@
+name: Check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions: {}
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate repository docs, links, and public hygiene
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          start_ts=$(date +%s)
+          sh -n scripts/check-docs.sh
+          sh scripts/check-docs.sh
+          elapsed=$(( $(date +%s) - start_ts ))
+          printf '### Check Summary\n\n- `scripts/check-docs.sh`: PASS (%ss)\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"
