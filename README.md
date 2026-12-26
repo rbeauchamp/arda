@@ -1,44 +1,49 @@
 # arda
 
-[![CI](https://github.com/rbeauchamp/arda/actions/workflows/check.yml/badge.svg)](https://github.com/rbeauchamp/arda/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![CI](https://github.com/rbeauchamp/arda/actions/workflows/check.yml/badge.svg)](https://github.com/rbeauchamp/arda/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Antigravity Plugin](https://img.shields.io/badge/Antigravity-plugin-0f172a)](plugin.json)
 
-`arda` (*Autonomous Research and Development Agent*) is an open autonomous research toolkit, scientific-method discipline, and public lab notebook built to help an owner make **true discoveries** — genuinely new mechanisms, algorithms, proofs, or structural insights — rather than repackaging prior art, quietly retuning parameters, or doing routine software maintenance.
-
-Most automated research loops stall not for lack of code, but because of subtle self-deception: skipping primary papers, letting an agent grade its own work, peeking at blind evaluations, hiding failed hypotheses, or mistaking clever tuning for a real breakthrough. `arda` enforces a clean public contract between the owner, external target projects, independent verifiers, and blind reviewers so that discoveries, proved obstructions, and verified prior-art baselines all stand on primary evidence.
+Most automated research loops stall not for lack of code, but because of subtle self-deception: skipping primary papers, letting an agent grade its own work, peeking at final evaluations, hiding failed hypotheses, or mistaking clever tuning for a real breakthrough. `arda` (*Autonomous Research and Development Agent*) is an install-and-go Antigravity plugin, scientific-method discipline, and open lab notebook that holds autonomous research campaigns on external target projects to primary-source grounding, blind verification, and honest outcomes—with zero premature custom software.
 
 ## Overview
 
-- **External scientific collaborator, never self-improving:** `arda` investigates strictly external target projects (starting with open continual-learning challenges in [`rbeauchamp/acorn`](https://github.com/rbeauchamp/acorn)) through non-mutating inspection and stops cleanly at a reproducible **Handoff Package** before target-project adoption or merging.
-- **Stable intent separated from evolving execution:** [`INTENT.md`](INTENT.md) and [`docs/concepts/domain-model.md`](docs/concepts/domain-model.md) define the implementation-independent public contract — role separation, monotonic prior-art reading, three disjoint evaluation spheres, three-way honest outcomes, and the **Permanent Two-Rule Human Floor** — while concrete workflows, tooling analyses, and domain playbooks evolve under [`docs/`](docs/research/autonomous-rd-landscape-and-architecture.md).
-- **Earned complexity over premature frameworks:** `arda` starts in **Stage 0** with zero custom framework code, combining primary-source literature grounding, obstruction-first mathematical ideation, fast isolated falsification, and independent blind review. Any custom control-plane or boundary-guard software is added only when measured operational friction proves it earns its keep, built correct-by-construction in Lean 4 with a pure formally checked core and a minimal shell.
+Built directly on the stable public contract in [`INTENT.md`](INTENT.md) and its formal [`Conceptual Domain Model`](docs/concepts/domain-model.md), the Stage-0 plugin operationalizes four core safeguards (see [`SPEC.md`](SPEC.md) for the full operational specification and Trusted Computing Base):
 
-## Repository Map
+- **External scientific collaborator, never self-improving:** Investigates strictly external target projects (starting with open continual-learning challenges in [`rbeauchamp/acorn`](https://github.com/rbeauchamp/acorn)) through read-only inspection under default-deny sealed-sphere exclusions, stopping cleanly at a reproducible **Handoff Package** before target adoption or integration.
+- **Monotonic primary-source prior art & honest novelty:** Pins every plausible predating source to an immutable revision (`Unread -> Abstract-Only -> Read-Verified` with full-source Primary Provenance), keeps overlapping discovery claims `Unresolved` while any plausible predating source remains unread, and rejects parameter retuning or inert extensions as structural novelty.
+- **0-bit one-shot blind holdouts & clean-room paired blind review:** Retires spent blind holdouts permanently across campaigns with zero exploratory feedback, requires an independent `Machine-Checked` universal proof for purely deductive discoveries, strips author framing and confidence estimates from complete-ledger **Referee Packets**, and triggers irreversible `Terminal Halt` on gaming or contamination.
+- **Three-way honest outcomes & earned complexity:** Certifies **Verified Discovery Candidates** (`>= 2` distinct blind referees), **Proved Obstructions or Negative Lessons** (`>= 1` referee, with every falsified or unresolved hypothesis published verbatim), and **Verified Prior-Art Baselines** (`>= 1` referee)—shipping zero custom framework code in Stage 0 and earning any future Stage-1+ control-plane software in formally checked Lean 4 only when real friction proves need.
 
-| Path | Purpose |
-| :--- | :--- |
-| [`INTENT.md`](INTENT.md) | Stable public Owner Contract, preconditions, postconditions, core invariants, and Radical Simplicity |
-| [`docs/concepts/domain-model.md`](docs/concepts/domain-model.md) | Formal Halpin ORM 2 conceptual domain model, legal/illegal population counterexamples, and orthogonal lifecycle state machines |
-| [`docs/research/autonomous-rd-landscape-and-architecture.md`](docs/research/autonomous-rd-landscape-and-architecture.md) | 2026 primary-source deep-research synthesis, open-source tool evaluation, earned-complexity 3-stage blueprint, and discovery playbooks for `rbeauchamp/acorn` |
-| [`AGENTS.md`](AGENTS.md) | Repository rules and safety boundaries for AI coding and research agents |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose contract refinements, publish research syntheses or negative lessons, and verify changes |
-
-## Getting Started
-
-`arda` currently operates in **Stage 0** (pure specification, scientific-method discipline, and public lab notebook; zero custom runtime binaries required yet):
-
-1. Read [`INTENT.md`](INTENT.md) to understand the public contract, honest outcome taxonomy, and Human Owner boundaries.
-2. Inspect [`docs/concepts/domain-model.md`](docs/concepts/domain-model.md) for the exact domain rules, counterexamples, and lifecycle transitions any `arda` implementation must preserve.
-3. Read [`docs/research/autonomous-rd-landscape-and-architecture.md`](docs/research/autonomous-rd-landscape-and-architecture.md) for the current primary-source state of the field, tool selection rationale, statistical protocol, and first proving-ground playbooks.
-4. Run the local repository hygiene and link check before opening any pull request:
+## Quick Install
 
 ```sh
-sh scripts/check-docs.sh
+agy plugin install https://github.com/rbeauchamp/arda
+```
+
+No configuration or extra setup needed.
+
+### Updating
+
+Antigravity does not auto-update plugins installed from a GitHub URL. To upgrade to a newer release, reinstall manually:
+
+```sh
+agy plugin uninstall arda && agy plugin install https://github.com/rbeauchamp/arda
+```
+
+## Usage
+
+- **Automatic on research campaigns:** Once installed, `rules/AGENTS.md` stays silent on routine software edits and activates automatically for external autonomous research campaigns, prior-art audits, and blind-referee staging while enforcing the **Permanent Two-Rule Human Floor**.
+- **On demand:** Invoke `/arda` to launch or govern a Stage-0 research campaign end to end using the four reusable Markdown templates under `skills/arda/templates/` ([Campaign Remit](skills/arda/templates/campaign-remit.md), [Prior-Art Ledger](skills/arda/templates/prior-art-ledger.md), [Referee Packet](skills/arda/templates/referee-packet.md), and [Handoff Package](skills/arda/templates/handoff-package.md)):
+
+```text
+/arda Start a Stage-0 research campaign on an external target project with a Campaign Remit and Prior-Art Ledger
 ```
 
 ## Learn More & License
 
-- Owner contract and standing invariants: [`INTENT.md`](INTENT.md)
-- Formal conceptual domain model and state machines: [`docs/concepts/domain-model.md`](docs/concepts/domain-model.md)
-- Deep-research synthesis and proving-ground playbooks: [`docs/research/autonomous-rd-landscape-and-architecture.md`](docs/research/autonomous-rd-landscape-and-architecture.md)
-- Contributing, security, and conduct: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- Stable public Owner Contract, core invariants, and Radical Simplicity: [INTENT.md](INTENT.md)
+- Stage-0 operational specification, artifact contracts, clean-room referee protocol, and Trusted Computing Base: [SPEC.md](SPEC.md)
+- Formal Halpin ORM 2 conceptual domain model and orthogonal lifecycle state machines: [docs/concepts/domain-model.md](docs/concepts/domain-model.md)
+- 2026 primary-source research synthesis and proving-ground playbooks: [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md)
+- Contributing & repository coding-agent rules: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security & conduct: [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Licensed under the [MIT License](LICENSE).

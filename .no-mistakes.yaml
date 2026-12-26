@@ -12,5 +12,19 @@ pr:
   appendix: minimal
 
 commands:
-  verify: "sh scripts/check-docs.sh"
-  lint: "sh -n scripts/check-docs.sh"
+  verify: |
+    set -eu
+    sh -n scripts/check-docs.sh
+    if command -v shellcheck >/dev/null 2>&1; then
+      shellcheck scripts/check-docs.sh
+    fi
+    if command -v agy >/dev/null 2>&1; then
+      agy plugin validate --strict .
+    fi
+    sh scripts/check-docs.sh
+  lint: |
+    set -eu
+    sh -n scripts/check-docs.sh
+    if command -v shellcheck >/dev/null 2>&1; then
+      shellcheck scripts/check-docs.sh
+    fi
