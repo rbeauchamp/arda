@@ -39,7 +39,7 @@ sh scripts/check-docs.sh
 
 `scripts/check-docs.sh` verifies:
 
-1. Valid `plugin.json` metadata (`jq empty plugin.json`, non-empty `name`, `version`, and existing `logo` target) and absence of conflicting root `AGENTS.md`, `VISION.md`, or `MISSION.md`.
+1. Valid `plugin.json` metadata (`jq empty plugin.json`, non-empty `name`, `version`, `logo`, `license`, and `repository` fields, and a safe repository-relative existing `logo` target) and absence of conflicting root `AGENTS.md`, `VISION.md`, or `MISSION.md`.
 2. Presence of all required contract, governance, plugin, skill, template, and specification files, plus no YAML frontmatter in `rules/AGENTS.md`.
 3. Zero tracked or working-tree Python files (`*.py`) and zero forbidden test files or directories (`policy: forbid`).
 4. Clean `shellcheck scripts/check-docs.sh` when `shellcheck` is installed.

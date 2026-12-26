@@ -40,7 +40,8 @@ Every **Evaluation Sphere** of the Target Project belongs to exactly one disjoin
 
 - **Protocol Owner (Outside Investigator Control):** `<protocol-owner-id>`
 - **Protocol Revision / Content Digest (Immutable After Admission):** `<pinned-protocol-ref-or-digest>`
-- **Claim Modality:** `Empirical / Comparative / Heuristic (Requires One-Shot Passed Holdout) | Purely Deductive Formal (Requires Independent Machine-Checked Universal Proof) | Mixed`
+- **Claim Modality:** `Empirical / Stochastic / Empirically Comparative / Heuristic (Requires One-Shot Passed Holdout) | Purely Deductive Formal (Requires Independent Machine-Checked Universal Proof) | Mixed`
+- **Pre-Registered Hypotheses:** `<ex-ante-hypotheses-and-admissible-candidate-scope>`
 - **Pre-Registered Estimands & Comparators (Rival Steelmen + Subtractive Ablations):** `<strongest-published-baselines-and-matched-budget-parity-rules>`
 - **Pre-Registered Statistical Error Control (Mandatory If Empirical or Multi-Hypothesis; `n/a` Only for Deterministic Formal Proof):** `<familywise-or-sequential-error-control-and-target-scoped-confirmatory-multiplicity>`
 - **Pre-Registered Stopping Rules:** `<exact-stopping-criteria>`
