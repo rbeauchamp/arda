@@ -114,14 +114,9 @@ jobs:
             echo "Expected regular file plugin.json at repository root" >&2
             exit 1
           fi
-          if ! jq -e 'type == "object" and (.version | type == "string")' plugin.json >/dev/null; then
-            echo "Expected string .version field in plugin.json" >&2
-            exit 1
-          fi
           EXPECTED_VERSION="${TAG#v}"
-          PLUGIN_VERSION="$(jq -r '.version' plugin.json)"
-          if [ "$PLUGIN_VERSION" != "$EXPECTED_VERSION" ]; then
-            echo "plugin.json version '${PLUGIN_VERSION}' does not match release tag '${TAG}' (expected '${EXPECTED_VERSION}')" >&2
+          if ! jq -se --arg expected "$EXPECTED_VERSION" 'length == 1 and (.[0] | type == "object" and .version == $expected)' plugin.json >/dev/null; then
+            echo "Expected plugin.json to be a single JSON object with exact .version '${EXPECTED_VERSION}' matching release tag '${TAG}'" >&2
             exit 1
           fi
           if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
