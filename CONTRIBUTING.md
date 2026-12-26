@@ -37,13 +37,7 @@ shellcheck scripts/check-docs.sh
 sh scripts/check-docs.sh
 ```
 
-`scripts/check-docs.sh` verifies:
-
-1. Valid `plugin.json` metadata (`jq empty plugin.json`, non-empty `name`, `version`, `logo`, `license`, and `repository` fields, and a safe repository-relative existing `logo` target) and absence of conflicting root `AGENTS.md`, `VISION.md`, or `MISSION.md`.
-2. Presence of all required contract, governance, plugin, skill, template, and specification files, plus no YAML frontmatter in `rules/AGENTS.md`.
-3. Zero tracked or working-tree Python files (`*.py`) and zero forbidden test files or directories (`policy: forbid`).
-4. Clean `shellcheck scripts/check-docs.sh` when `shellcheck` is installed.
-5. Zero machine-local filesystem paths or `file://` URIs in tracked text files, zero raw HTML block openers outside fenced code blocks in Markdown files, and valid local relative Markdown links.
+See [SPEC.md §5](SPEC.md#5-repository-verification-checks) for the exact checks enforced by these commands and [`.github/workflows/check.yml`](.github/workflows/check.yml).
 
 ## Documentation SSOT Ownership Map
 
@@ -63,7 +57,7 @@ Each documentation file owns one distinct responsibility and links rather than c
 ## Pull Request, Public Custody Hygiene & Commit Conventions
 
 - **Signed commits:** Every commit on `main` must carry a verified GPG or SSH signature (`git commit -S`).
-- **Conventional Commits:** Use concise Conventional Commit commit messages and PR titles (`feat:`, `fix:`, `docs:`, `refactor:`, `ci:`, `chore:`), which become squash-merge commit messages on `main`.
+- **Conventional Commits:** Use concise Conventional Commit messages and PR titles (`feat:`, `fix:`, `docs:`, `refactor:`, `ci:`, `chore:`), which become squash-merge commit messages on `main`.
 - **No AI co-author trailers:** Omit `Co-Authored-By:` trailers naming models or assistants; disclose AI assistance factually in the PR description where relevant.
 - **Pull request template:** Keep all four headings in [`.github/pull_request_template.md`](.github/pull_request_template.md) (`# Mission accounting`, `# Decisions`, `# Accepted risk`, `# Root cause (defect fixes only)`), writing one line per paragraph and list item (no hard line wraps).
 - **Public custody hygiene:** Keep all tracked files, issues, and PR descriptions strictly free of machine-local filesystem paths, host-specific telemetry, credentials, confidential blind-holdout raw payloads, private repository names, private handles or provenance records, and raw HTML tags outside fenced code blocks.

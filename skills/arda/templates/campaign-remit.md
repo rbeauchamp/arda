@@ -1,6 +1,6 @@
 # Campaign Remit
 
-Fill every section completely before admitting a campaign into `Active`. Unrequested or vacuous remits are refused at entry, and the **Evaluation Protocol** and **Sealed Target Sphere** exclusions are immutable after admission (only a **Human Owner** may expand human-declared bounds, modify sealed-sphere exclusions, or resolve genuine intent ambiguity).
+Fill every section completely before admitting a campaign into `Active`. Unrequested or vacuous remits are refused at entry, the **Evaluation Protocol** is immutable after admission, and only a **Human Owner** may expand human-declared bounds, modify **Sealed Target Sphere** exclusions, or resolve genuine intent ambiguity.
 
 ## Campaign Metadata & Role Separation
 
