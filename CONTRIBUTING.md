@@ -1,43 +1,64 @@
 # Contributing to arda
 
-Thank you for helping improve `arda`. `arda` is an open autonomous research toolkit, scientific-method discipline, and public lab notebook governed by [INTENT.md](INTENT.md) and its formal [Conceptual Domain Model](docs/concepts/domain-model.md).
+## Plain-English Overview
 
-## Plain-English Guide to What Belongs Here
+Thank you for helping improve `arda`. `arda` (*Autonomous Research and Development Agent*) is a public autonomous research toolkit, scientific-method discipline, and open lab notebook governed by [INTENT.md](INTENT.md) and its formal [Conceptual Domain Model](docs/concepts/domain-model.md). Because [plugin.json](plugin.json) lives at the repository root—and `agy plugin validate --strict .` forbids a repository-root `AGENTS.md` alongside root `plugin.json`—this file is the authoritative engineering and coding-agent guide for contributing to `rbeauchamp/arda`.
 
-We separate stable public rules from evolving research practice so the project stays useful even as models, tools, and workflows change rapidly:
+Write all public documents accessible-first: open with a warm, jargon-free plain-English overview explaining what the document covers and why it matters before layering into technical specifications, math, diagrams, or links. Keep attribution strictly honest—never fabricate owner confirmations or present agent-derived decisions as owner-confirmed.
 
-- **Stable public contract (`INTENT.md` and `docs/concepts/domain-model.md`):** What `arda` guarantees — honest prior-art reading, strict isolation, blind review, truthful negative results, and human control over irreversible boundaries. Keep these documents free of specific models, tools, languages, or implementation mechanics.
-- **Research syntheses and lab notebook (`docs/research/`):** Primary-source literature reviews, tool comparisons, architectures, statistical protocols, discovery playbooks, and honest negative lessons — always marking unread sources explicitly rather than guessing from abstracts or titles.
-- **Earned control-plane software (future Stage 1+):** Added only when measured operational friction justifies it, written in Lean 4 with a pure formally checked core and a minimal shell rather than relying on unit tests as correctness evidence.
+## Permanent Two-Rule Human Floor
 
-## Local Checks Before Opening a Pull Request
+Human Owner approval is required **only** before crossing either of two permanent boundaries:
 
-Run the repository hygiene, link, and policy check from the repository root:
+1. **Irreversible doors:** Exposing secrets, private data, private custody records, or confidential blind-holdout raw payloads; ungranted external publishing, outreach, or spending beyond declared bounds; ungranted machine-service changes; destructive repository, data, or work loss; or touching or contaminating blind holdouts or sealed target evaluation spheres.
+2. **Weakening guarantees:** Weakening or disabling verification, formal proofs, statistical error control, blind-review independence, isolation boundaries, CI checks, or any kept owner requirement (including trading rigor for cost or speed).
+
+Outside those two rules, ask the owner only on genuine intent ambiguity.
+
+## Core Invariants & Separation of Intent and Implementation
+
+Every pull request must preserve the clean boundary between stable public intent, Stage-0 plugin operations, and evolving research mechanics:
+
+1. **`INTENT.md` and `docs/concepts/domain-model.md` stay pure public API:** Never introduce specific models, agent harnesses, programming languages, databases, OS sandboxes, hash formats, fixed tuning parameters, or target-specific study codes into either file. Any edit to `INTENT.md` must stay strictly synchronized with `docs/concepts/domain-model.md`.
+2. **Operational plugin specification & templates live in `SPEC.md`, `rules/`, and `skills/`:** Keep `SPEC.md`, `rules/AGENTS.md`, `skills/arda/SKILL.md`, and `skills/arda/templates/*.md` strictly aligned with `INTENT.md` and `docs/concepts/domain-model.md` without bloating or duplicating contract prose.
+3. **Research syntheses and lab notebook live under `docs/research/`:** Primary-source literature reviews, tool evaluations, architecture blueprints, statistical protocols, proving-ground playbooks, and honest negative lessons belong under `docs/research/` (or future topic-scoped directories under `docs/`), always marking unread sources explicitly rather than guessing from abstracts or titles.
+4. **External non-self-improvement boundary:** `arda` researches strictly external target projects (starting with `rbeauchamp/acorn`) through read-only inspection and stops cleanly at a reproducible **Handoff Package** before target-project adoption or integration.
+5. **Strict Antigravity plugin validity:** `agy plugin validate --strict .` must exit `0` with zero errors and zero warnings. Never add a repository-root `AGENTS.md`; keep the portable always-on campaign rule in [rules/AGENTS.md](rules/AGENTS.md) (without YAML frontmatter) and repository contributor/agent instructions here in `CONTRIBUTING.md`.
+6. **Stage-0 zero-software rule & future Stage-1+ Lean 4 standard:** `arda` operates in **Stage 0** (zero custom-authored general-purpose software; never commit `.py`, Go, Rust, JS, or TS files without explicit owner approval). Whenever measured multi-campaign friction justifies small control-plane utilities in future Stage 1+, author all general-purpose logic strictly in **Lean 4** (pure, immutable functional core with zero I/O or ambient state separated from a minimal logic-free shell) verified with machine-checked proofs via [`rbeauchamp/regula`](https://github.com/rbeauchamp/regula), [`rbeauchamp/lean-intent`](https://github.com/rbeauchamp/lean-intent), and [`rbeauchamp/lean-no-comments`](https://github.com/rbeauchamp/lean-no-comments)—**tests are forbidden as correctness evidence** (`policy: forbid`).
+
+## Local Verification Commands
+
+Run every check below from the repository root before opening a pull request:
 
 ```sh
+agy plugin validate --strict .
+sh -n scripts/check-docs.sh
+shellcheck scripts/check-docs.sh
 sh scripts/check-docs.sh
 ```
 
-This check verifies:
-1. All required contract and governance files are present and no conflicting root intent files exist.
-2. Zero machine-local filesystem paths or local file URIs appear in tracked documents or configuration.
-3. Zero raw HTML block tags appear outside fenced code blocks in Markdown files.
-4. Every local relative Markdown link resolves to an existing file or directory.
-5. Zero forbidden test files or directories exist (`policy: forbid`).
+See [SPEC.md §5](SPEC.md#5-repository-verification-checks) for the exact checks enforced by these commands and [`.github/workflows/check.yml`](.github/workflows/check.yml).
 
-## Verification & Proof Standard (When Software Is Added)
+## Documentation SSOT Ownership Map
 
-When custom control-plane software is introduced in future stages:
+Each documentation file owns one distinct responsibility and links rather than copies material owned elsewhere:
 
-- Author all general-purpose logic in **Lean 4** using a pure functional core (zero I/O, immutable algebraic types, machine-checked proofs) separated from a minimal logic-free shell.
-- Enforce zero `sorry`, zero custom axioms, zero `unsafe`/`partial`/panic bypasses via [`rbeauchamp/regula`](https://github.com/rbeauchamp/regula), formal intent adequacy via [`rbeauchamp/lean-intent`](https://github.com/rbeauchamp/lean-intent), and zero-comment Lean checks via [`rbeauchamp/lean-no-comments`](https://github.com/rbeauchamp/lean-no-comments).
-- Never submit unit, mock, or scenario test suites as correctness evidence.
+| File | Authoritative Scope (SSOT) |
+| :--- | :--- |
+| [README.md](README.md) | Accessible-first overview, one-step Antigravity plugin install/update, `/arda` usage, and outbound links |
+| [INTENT.md](INTENT.md) | Implementation-independent Owner Contract, preconditions, postconditions, core invariants, and Radical Simplicity |
+| [docs/concepts/domain-model.md](docs/concepts/domain-model.md) | Formal Halpin ORM 2 conceptual domain model, legal/illegal population counterexamples, and orthogonal lifecycle state machines |
+| [SPEC.md](SPEC.md) | Stage-0 operational specification, contract-to-plugin traceability, artifact contracts, clean-room referee isolation, repo checks, and Stage-0 Trusted Computing Base |
+| [rules/AGENTS.md](rules/AGENTS.md) | Compact always-on portable plugin trigger gate, Permanent Two-Rule Human Floor, and non-negotiable campaign guardrails (no YAML frontmatter) |
+| [skills/arda/SKILL.md](skills/arda/SKILL.md) | Active step-by-step Stage-0 campaign workflow and reusable Markdown templates under `skills/arda/templates/` |
+| [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md) | Evolving primary-source research syntheses, tool evaluations, proving-ground playbooks, and open lab notebook |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Repository contributor and coding-agent guide, verification commands, custody/PR conventions, and this ownership map |
 
-## Pull Request & Commit Conventions
+## Pull Request, Public Custody Hygiene & Commit Conventions
 
 - **Signed commits:** Every commit on `main` must carry a verified GPG or SSH signature (`git commit -S`).
-- **Conventional Commits:** Use concise Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `refactor:`, `ci:`, `chore:`), which become squash-merge commit messages on `main`.
+- **Conventional Commits:** Use concise Conventional Commit messages and PR titles (`feat:`, `fix:`, `docs:`, `refactor:`, `ci:`, `chore:`), which become squash-merge commit messages on `main`.
 - **No AI co-author trailers:** Omit `Co-Authored-By:` trailers naming models or assistants; disclose AI assistance factually in the PR description where relevant.
 - **Pull request template:** Keep all four headings in [`.github/pull_request_template.md`](.github/pull_request_template.md) (`# Mission accounting`, `# Decisions`, `# Accepted risk`, `# Root cause (defect fixes only)`), writing one line per paragraph and list item (no hard line wraps).
-- **Public custody hygiene:** Never include machine-local paths, credentials, private repository names, or confidential blind-holdout raw payloads in commits, issues, or PRs.
-- **Security & conduct:** Report security vulnerabilities or boundary escapes privately per [SECURITY.md](SECURITY.md), and follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Public custody hygiene:** Keep all tracked files, issues, and PR descriptions strictly free of machine-local filesystem paths, host-specific telemetry, credentials, confidential blind-holdout raw payloads, private repository names, private handles or provenance records, and raw HTML tags outside fenced code blocks.
+- **License, security & conduct:** Keep [LICENSE](LICENSE) as the sole license notice, report security vulnerabilities or boundary escapes privately per [SECURITY.md](SECURITY.md), and participate respectfully under [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

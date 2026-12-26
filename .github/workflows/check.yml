@@ -24,13 +24,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate repository docs, links, and public hygiene
+      - name: Validate plugin structure, docs, links, and public hygiene
         shell: bash
         timeout-minutes: 2
         run: |
           set -euo pipefail
           start_ts=$(date +%s)
           sh -n scripts/check-docs.sh
+          shellcheck scripts/check-docs.sh
           sh scripts/check-docs.sh
           elapsed=$(( $(date +%s) - start_ts ))
-          printf '### Check Summary\n\n- `scripts/check-docs.sh`: PASS (%ss)\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Check Summary\n\n- `scripts/check-docs.sh`, `shellcheck`, and plugin structure checks: PASS (%ss)\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"
