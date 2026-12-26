@@ -1,6 +1,6 @@
 # Referee Packet (Clean-Room Primary-Evidence Ledger)
 
-**Anti-Anchoring & Complete-Ledger Notice:** Stage this packet in a fresh, isolated read-only directory containing **only** the Campaign Remit, exact primary artifacts/diffs, and the complete unedited campaign **Primary Evidence** ledger. Omit zero failed runs or falsified sibling hypotheses, and exclude all unexecuted prose rankings, self-assessed confidence estimates, and persuasive author framing both alongside and embedded inside primary artifacts.
+**Anti-Anchoring & Complete-Ledger Notice:** Stage this packet in a fresh, isolated read-only directory containing **only** the Campaign Remit, Prior-Art Ledger, exact primary artifacts/diffs, the complete unedited campaign **Primary Evidence** ledger, and this Referee Packet's blank audit rubric. Omit zero failed runs or falsified sibling hypotheses, and exclude all unexecuted prose rankings, self-assessed confidence estimates, and persuasive author framing both alongside and embedded inside primary artifacts.
 
 ## Packet Metadata
 

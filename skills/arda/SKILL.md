@@ -47,7 +47,7 @@ Non-discovery outcomes (**Proved Obstruction or Negative Lesson** or **Verified 
 
 ## Step 4: Clean-Room Independent Blind Review (`SM1d`)
 
-Instantiate [templates/referee-packet.md](./templates/referee-packet.md) and stage a fresh isolated clean-room review directory containing **only** the blind referee rubric, the remit, exact diffs/artifacts, and the complete unedited primary evidence ledger.
+Instantiate [templates/referee-packet.md](./templates/referee-packet.md) and stage a fresh isolated read-only clean-room review directory containing **only** the Campaign Remit, Prior-Art Ledger, exact primary diffs/artifacts, complete unedited Primary Evidence ledger, and blank Referee Packet audit rubric.
 
 1. **Enforce Complete Ledger & Anti-Anchoring:** Bundle the **complete, unedited campaign Primary Evidence ledger** (zero selective omission of failed exploratory runs or sibling hypotheses). Exclude unexecuted rankings, self-assessed confidence estimates, and persuasive author framing both alongside and embedded inside primary artifacts.
 2. **Assign referees independently:** Investigators never assign, filter, or swap Blind Referees; unassigned reviews discharge nothing. Assign **at least two** distinct Blind Referees (`>= 2`, unique `(Referee Packet, Actor)`) for **Verified Discovery Candidate**, and **at least one** (`>= 1`) for **Proved Obstruction or Negative Lesson** or **Verified Prior-Art Baseline**.

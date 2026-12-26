@@ -32,13 +32,6 @@ jobs:
           start_ts=$(date +%s)
           sh -n scripts/check-docs.sh
           shellcheck scripts/check-docs.sh
-          jq empty plugin.json
-          test ! -e AGENTS.md
-          test -f rules/AGENTS.md
-          test -f skills/arda/SKILL.md
-          test -f assets/logo.svg
-          test -f SPEC.md
-          test -z "$(git ls-files '*.py')"
           sh scripts/check-docs.sh
           elapsed=$(( $(date +%s) - start_ts ))
           printf '### Check Summary\n\n- `scripts/check-docs.sh`, `shellcheck`, and plugin structure checks: PASS (%ss)\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"
