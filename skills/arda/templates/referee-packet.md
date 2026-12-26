@@ -10,14 +10,14 @@
 - **Campaign Remit Reference:** `<campaign-remit-path-or-digest>`
 - **Prior-Art Ledger Reference:** `<prior-art-ledger-path-or-digest>`
 - **Proposed Outcome Category:** `Verified Discovery Candidate | Proved Obstruction or Negative Lesson | Verified Prior-Art Baseline`
-- **Confirmatory Holdout Status at Submission:** `Unspent | Spent (Passed) | Spent (Failed) | n/a (Purely Deductive)`
+- **Confirmatory Holdout Status at Submission:** `Untouched | Spent (Passed) | Spent (Failed) | n/a (Purely Deductive)`
 - **Prior Packets & Open Bound Repairable Defects:** `<none | list-all-prior-packet-ids-and-open-bound-defects-with-non-behavioral-repair-attestation-if-holdout-spent>`
 
 ## 1. Evaluated Hypotheses, Novelty Classification & Honest Epistemic Status
 
 List every hypothesis evaluated in this packet plus all non-winning sibling hypotheses in the campaign (`ArchivedNonWinning`):
 
-| Hypothesis ID | Lifecycle State (`Open` / `Frozen` / `ReadyForReview` / `ArchivedNonWinning`) | Novelty Classification | Honest Epistemic Status Set | Fair Rival Steelman & Subtractive Ablation Parity |
+| Hypothesis ID | Lifecycle State (`Open` / `Frozen` / `ConfirmatoryChecked` / `ReadyForReview` / `ArchivedNonWinning`) | Novelty Classification | Honest Epistemic Status Set | Fair Rival Steelman & Subtractive Ablation Parity |
 | :--- | :--- | :--- | :--- | :--- |
 | `hyp-01` | `<state>` | `Structural Novelty` / `Parameter Retuning` / `Prior-Art Adaptation` | `<Conjectured / Constructed / Assumed / Observed / Formally Argued / Machine-Checked / Falsified / Unresolved>` | `<same-target-rival-ids-budget-parity-and-ablation-refs>` (or `n/a` for obstruction) |
 
