@@ -1,6 +1,6 @@
 # arda
 
-[![CI](https://github.com/rbeauchamp/arda/actions/workflows/check.yml/badge.svg)](https://github.com/rbeauchamp/arda/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Antigravity Plugin](https://img.shields.io/badge/Antigravity-plugin-0f172a)](plugin.json)
+[![CI](https://github.com/rbeauchamp/arda/actions/workflows/check.yml/badge.svg)](https://github.com/rbeauchamp/arda/actions/workflows/check.yml) [![Latest Release](https://img.shields.io/github/v/release/rbeauchamp/arda)](https://github.com/rbeauchamp/arda/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Antigravity Plugin](https://img.shields.io/badge/Antigravity-plugin-0f172a)](plugin.json)
 
 Most automated research loops stall not for lack of code, but because of subtle self-deception: skipping primary papers, letting an agent grade its own work, peeking at final evaluations, hiding failed hypotheses, or mistaking clever tuning for a real breakthrough. `arda` (*Autonomous Research and Development Agent*) is an install-and-go Antigravity plugin, scientific-method discipline, and open lab notebook that holds autonomous research campaigns on external target projects to primary-source grounding, blind verification, and honest outcomes—with zero premature custom software.
 
@@ -44,6 +44,9 @@ agy plugin uninstall arda && agy plugin install https://github.com/rbeauchamp/ar
 - Stage-0 operational specification, artifact contracts, clean-room referee protocol, and Trusted Computing Base: [SPEC.md](SPEC.md)
 - Formal Halpin ORM 2 conceptual domain model and orthogonal lifecycle state machines: [docs/concepts/domain-model.md](docs/concepts/domain-model.md)
 - 2026 primary-source research synthesis and proving-ground playbooks: [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md)
+- Primary-source continual-RL literature ledger (`Read-Verified` provenance and Rival Steelmen): [docs/research/literature-ledger.md](docs/research/literature-ledger.md)
+- Stage-0 zero-install verification report (OpenAlex REST, Lean `v4.37.1` `grind?` trial, and Playbook D Spike A): [docs/research/stage0-verification-report.md](docs/research/stage0-verification-report.md)
+- Release history: [CHANGELOG.md](CHANGELOG.md)
 - Contributing & repository coding-agent rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security & conduct: [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Licensed under the [MIT License](LICENSE).

@@ -1,0 +1,34 @@
+# Changelog
+
+## Plain-English Overview
+
+This changelog tracks every notable release of `arda` (*Autonomous Research and Development Agent*) so researchers and downstream tools can see what changed, what was verified on primary evidence, and which tagged version to pin. Release `v0.1.0` delivers `arda`'s complete Stage-0 foundation: a clear scientific-method contract that separates real discoveries from prior art or tuning, an install-and-go Antigravity plugin with zero custom framework software, a full-text primary-source literature audit, live zero-install checks of our riskiest tooling and mathematical assumptions, and hardened automated versioned releases.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-26
+
+### Added
+
+- **Public Owner Contract & Formal ORM 2 Domain Model ([INTENT.md](INTENT.md), [docs/concepts/domain-model.md](docs/concepts/domain-model.md), [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md)):**
+  - Established the implementation-independent public Owner Contract in [INTENT.md](INTENT.md) defining `arda`'s external non-self-improvement boundary, Permanent Two-Rule Human Floor, monotonic primary-source prior-art discipline, 0-bit one-shot blind holdouts, clean-room independent blind refereeing, three-way honest campaign outcomes, irreversible `Terminal Halt`, earned correct-by-construction control-plane software, and Radical Simplicity.
+  - Formalized static snapshot invariants, legal and illegal population counterexamples, and orthogonal lifecycle state machines (`SM1a`–`SM1d`, `SM2`) in Halpin ORM 2 ([docs/concepts/domain-model.md](docs/concepts/domain-model.md)), alongside the 2026 primary-source research synthesis and proving-ground playbooks ([docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md)).
+- **Install-and-Go Stage-0 Antigravity Plugin & Operational Specification ([plugin.json](plugin.json), [SPEC.md](SPEC.md), [rules/AGENTS.md](rules/AGENTS.md), [skills/arda/SKILL.md](skills/arda/SKILL.md)):**
+  - Packaged `arda` `v0.1.0` as a zero-software Antigravity plugin (`plugin.json`, `assets/logo.svg`, compact trigger-gated [rules/AGENTS.md](rules/AGENTS.md), on-demand `/arda` campaign workflow in [skills/arda/SKILL.md](skills/arda/SKILL.md), and four reusable campaign templates under `skills/arda/templates/`: [campaign-remit.md](skills/arda/templates/campaign-remit.md), [prior-art-ledger.md](skills/arda/templates/prior-art-ledger.md), [referee-packet.md](skills/arda/templates/referee-packet.md), and [handoff-package.md](skills/arda/templates/handoff-package.md)).
+  - Added [SPEC.md](SPEC.md) mapping every contract invariant and state machine to Stage-0 operational surfaces, clean-room blind referee isolation, deterministic repository verification (`scripts/check-docs.sh`, `.github/workflows/check.yml`), and an honest Stage-0 Trusted Computing Base, alongside public governance in [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [LICENSE](LICENSE).
+- **Primary-Source Continual-RL Literature Ledger ([docs/research/literature-ledger.md](docs/research/literature-ledger.md)):**
+  - Audited all 15 high- and medium-priority continual-RL and classic RL items across Playbooks A, B, and C, logging `15` **`Read-Verified`** full open-access PDFs with primary URLs and SHA-256 digests, `1` **`Abstract-Only`** anti-bot-gated submission (`PA-02a`), and `1` **`Unread`** scope-completeness placeholder (`PC-06b`).
+  - Reconciled playbooks against full-source equations by honestly downgrading standalone `O5-InvFresh` to a documented Prior-Art Adaptation of non-stationary bandit methods (`PC-05`, `PC-04`, `PC-03`) and pinning Selective Dyna (`PB-03`), Prioritized Sweeping (`PB-04`), and VDBE (`PC-02`) as mandatory Rival Steelmen.
+- **Stage-0 Zero-Install Verification Report & Playbook D Spike A ([docs/research/stage0-verification-report.md](docs/research/stage0-verification-report.md)):**
+  - Verified OpenAlex live endpoints (`HTTP/2 200` in `0.27–0.78 s` on direct REST vs. `HTTP/2 401` OAuth-gated MCP), adopting direct OpenAlex REST as the Stage-0 default while documenting a live author-disambiguation error (`W3035020106`) confirming why metadata indexes never substitute for full-PDF reading.
+  - Evaluated Lean `v4.37.1` proof automation on `80` theorems across `3` representative `AcornVerif/` files in an isolated read-only detached copy of [`rbeauchamp/acorn`](https://github.com/rbeauchamp/acorn) (zero target edits, zero Band-3 world contact): blind whole-theorem replacement closed `2%–6%`, whereas interactive `grind?` and targeted `Lean.LibrarySuggestions.Default` stripped back to `grind only [...]` cut theorem proof boilerplate by `33.1%` with `0` Regula errors and `+1.3%` compile-time delta.
+  - Settled Playbook D Spike A as **NO-GO** on unmodified `defaultBetaMin = -16.0` (dynamically reachable `Binary32` weight absorption locking `wBias` bit-for-bit across `5,000/5,000` regime-shift steps) and **GO WITH PIVOT** for Playbook D2 onto `betaMin >= -10.0` (recommended `betaMin = -8.0`, `0` Phase-2 and initial post-shift tracking-regime absorbed steps, exact 2-state `sigmaR ∈ {0, 1}` closure), reconciling Playbook D with `rbeauchamp/acorn` PRs `#672`, `#674`, and `#675`.
+- **SemVer Source-Plugin Release Automation ([.github/workflows/release.yml](.github/workflows/release.yml), [README.md](README.md)):**
+  - Added tag-triggered source-only GitHub Release automation (`.github/workflows/release.yml`) reusing `.github/workflows/check.yml` via `workflow_call`, enforcing strict SemVer `v<MAJOR.MINOR.PATCH>` tags, `plugin.json` version parity, exact `origin/main` ancestry, and unique remote tag binding before publishing via `gh release create --generate-notes --verify-tag` with scoped minimal permissions, SHA-pinned `actions/checkout` (`persist-credentials: false`), zero Python, and zero third-party release actions.
+  - Added the Latest Release badge and direct links to the landed Stage-0 research reports and release history in [README.md](README.md).
+
+[Unreleased]: https://github.com/rbeauchamp/arda/compare/v0.1.0...HEAD
+
+[0.1.0]: https://github.com/rbeauchamp/arda/releases/tag/v0.1.0
