@@ -3,10 +3,10 @@
   "name": "arda",
   "displayName": "ARDA",
   "version": "0.1.0",
-  "description": "Stage-0 autonomous research toolkit and scientific-method discipline enforcing explicit remit admission, monotonic primary-source prior-art reading, 0-bit one-shot blind holdouts, clean-room paired blind refereeing, and honest three-way outcomes.",
+  "description": "Autonomous research toolkit and scientific-method discipline enforcing explicit remit admission, monotonic primary-source prior-art reading, 0-bit one-shot blind holdouts, clean-room paired blind refereeing, and honest three-way outcomes.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Start a Stage-0 arda research campaign with a Campaign Remit and frozen Evaluation Protocol",
+    "Start an arda research campaign on an external target project with a Campaign Remit and frozen Evaluation Protocol",
     "Audit prior-art sources in a Prior-Art Ledger to Read-Verified primary provenance",
     "Stage a clean-room Referee Packet and Handoff Package for an arda research campaign"
   ],
