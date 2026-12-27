@@ -1,6 +1,6 @@
 # Publishes a source-only GitHub Release when a v* tag is pushed, after the tag passes the full
 # check workflow (.github/workflows/check.yml) and version/tag/ancestry checks on ubuntu-24.04.
-# arda operates in Stage 0 as a pure Markdown Antigravity plugin with zero custom compiled binaries,
+# arda currently ships as a pure Markdown Antigravity plugin with zero custom compiled binaries,
 # zero Python, and zero third-party release actions.
 #
 # Permissions stay read-only at workflow level (`contents: read`), with `contents: write` scoped

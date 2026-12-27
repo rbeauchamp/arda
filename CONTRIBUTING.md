@@ -17,14 +17,14 @@ Outside those two rules, ask the owner only on genuine intent ambiguity.
 
 ## Core Invariants & Separation of Intent and Implementation
 
-Every pull request must preserve the clean boundary between stable public intent, Stage-0 plugin operations, and evolving research mechanics:
+Every pull request must preserve the clean boundary between stable public intent, operational plugin surfaces, and evolving research mechanics:
 
 1. **`INTENT.md` and `docs/concepts/domain-model.md` stay pure public API:** Never introduce specific models, agent harnesses, programming languages, databases, OS sandboxes, hash formats, fixed tuning parameters, or target-specific study codes into either file. Any edit to `INTENT.md` must stay strictly synchronized with `docs/concepts/domain-model.md`.
 2. **Operational plugin specification & templates live in `SPEC.md`, `rules/`, and `skills/`:** Keep `SPEC.md`, `rules/AGENTS.md`, `skills/arda/SKILL.md`, and `skills/arda/templates/*.md` strictly aligned with `INTENT.md` and `docs/concepts/domain-model.md` without bloating or duplicating contract prose.
 3. **Research syntheses and lab notebook live under `docs/research/`:** Primary-source literature reviews, tool evaluations, architecture blueprints, statistical protocols, proving-ground playbooks, and honest negative lessons belong under `docs/research/` (or future topic-scoped directories under `docs/`), always marking unread sources explicitly rather than guessing from abstracts or titles.
 4. **External non-self-improvement boundary:** `arda` researches strictly external target projects (starting with `rbeauchamp/acorn`) through read-only inspection and stops cleanly at a reproducible **Handoff Package** before target-project adoption or integration.
 5. **Strict Antigravity plugin validity:** `agy plugin validate --strict .` must exit `0` with zero errors and zero warnings. Never add a repository-root `AGENTS.md`; keep the portable always-on campaign rule in [rules/AGENTS.md](rules/AGENTS.md) (without YAML frontmatter) and repository contributor/agent instructions here in `CONTRIBUTING.md`.
-6. **Stage-0 zero-software rule & future Stage-1+ Lean 4 standard:** `arda` operates in **Stage 0** (zero custom-authored general-purpose software; never commit `.py`, Go, Rust, JS, or TS files without explicit owner approval). Whenever measured multi-campaign friction justifies small control-plane utilities in future Stage 1+, author all general-purpose logic strictly in **Lean 4** (pure, immutable functional core with zero I/O or ambient state separated from a minimal logic-free shell) verified with machine-checked proofs via [`rbeauchamp/regula`](https://github.com/rbeauchamp/regula), [`rbeauchamp/lean-intent`](https://github.com/rbeauchamp/lean-intent), and [`rbeauchamp/lean-no-comments`](https://github.com/rbeauchamp/lean-no-comments)—**tests are forbidden as correctness evidence** (`policy: forbid`).
+6. **Zero-software default & optional future Lean 4 standard:** `arda` currently ships zero custom-authored general-purpose software (never commit `.py`, Go, Rust, JS, or TS files without explicit owner approval). Whenever measured multi-campaign friction justifies small compiled control-plane utilities in the future, author all general-purpose logic strictly in **Lean 4** (pure, immutable functional core with zero I/O or ambient state separated from a minimal logic-free shell) verified with machine-checked proofs via [`rbeauchamp/regula`](https://github.com/rbeauchamp/regula), [`rbeauchamp/lean-intent`](https://github.com/rbeauchamp/lean-intent), and [`rbeauchamp/lean-no-comments`](https://github.com/rbeauchamp/lean-no-comments)—**tests are forbidden as correctness evidence** (`policy: forbid`).
 
 ## Local Verification Commands
 
@@ -48,9 +48,9 @@ Each documentation file owns one distinct responsibility and links rather than c
 | [README.md](README.md) | Accessible-first overview, one-step Antigravity plugin install/update, `/arda` usage, and outbound links |
 | [INTENT.md](INTENT.md) | Implementation-independent Owner Contract, preconditions, postconditions, core invariants, and Radical Simplicity |
 | [docs/concepts/domain-model.md](docs/concepts/domain-model.md) | Formal Halpin ORM 2 conceptual domain model, legal/illegal population counterexamples, and orthogonal lifecycle state machines |
-| [SPEC.md](SPEC.md) | Stage-0 operational specification, contract-to-plugin traceability, artifact contracts, clean-room referee isolation, repo checks, and Stage-0 Trusted Computing Base |
+| [SPEC.md](SPEC.md) | Operational specification, contract-to-plugin traceability, artifact contracts, clean-room referee isolation, repo checks, and workflow-only Trusted Computing Base |
 | [rules/AGENTS.md](rules/AGENTS.md) | Compact always-on portable plugin trigger gate, Permanent Two-Rule Human Floor, and non-negotiable campaign guardrails (no YAML frontmatter) |
-| [skills/arda/SKILL.md](skills/arda/SKILL.md) | Active step-by-step Stage-0 campaign workflow and reusable Markdown templates under `skills/arda/templates/` |
+| [skills/arda/SKILL.md](skills/arda/SKILL.md) | Active step-by-step research campaign workflow and reusable Markdown templates under `skills/arda/templates/` |
 | [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md) | Evolving primary-source research syntheses, tool evaluations, proving-ground playbooks, and open lab notebook |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Repository contributor and coding-agent guide, verification commands, custody/PR conventions, and this ownership map |
 

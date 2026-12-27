@@ -2,15 +2,15 @@
 
 name: arda
 
-description: "Run a Stage-0 autonomous scientific-method research campaign on an external target project with explicit remit admission, monotonic primary-source prior-art reading, three disjoint evaluation spheres, 0-bit one-shot blind holdouts, clean-room paired blind refereeing, and honest three-way outcomes. Load ONLY for external research campaigns, primary-source prior-art audits, blind-referee staging, or explicit /arda invocations; do not load for routine coding, bug fixes, or ordinary pull requests."
+description: "Run an autonomous scientific-method research campaign on an external target project with explicit remit admission, monotonic primary-source prior-art reading, three disjoint evaluation spheres, 0-bit one-shot blind holdouts, clean-room paired blind refereeing, and honest three-way outcomes. Load ONLY for external research campaigns, primary-source prior-art audits, blind-referee staging, or explicit /arda invocations; do not load for routine coding, bug fixes, or ordinary pull requests."
 
 user-invocable: true
 
 ---
 
-# arda — Stage-0 Scientific-Method Research Workflow
+# arda — Scientific-Method Research Workflow
 
-Run an honest, reproducible autonomous research campaign aligned 1:1 with [INTENT.md](../../INTENT.md), [docs/concepts/domain-model.md](../../docs/concepts/domain-model.md), and [SPEC.md](../../SPEC.md). `arda` operates in **Stage 0** with zero custom general-purpose software: every campaign guard is executed transparently through the four artifact templates under `templates/` and strict clean-room isolation.
+Run an honest, reproducible autonomous research campaign aligned 1:1 with [INTENT.md](../../INTENT.md), [docs/concepts/domain-model.md](../../docs/concepts/domain-model.md), and [SPEC.md](../../SPEC.md). `arda` currently operates as a workflow-only plugin with zero custom general-purpose software: every campaign guard is executed transparently through the four artifact templates under `templates/` and strict clean-room isolation.
 
 ## Step 0: Scope Gate, Role Separation & Campaign Remit Admission
 

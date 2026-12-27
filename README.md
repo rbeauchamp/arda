@@ -6,12 +6,12 @@ Most automated research loops stall not for lack of code, but because of subtle 
 
 ## Overview
 
-Built directly on the stable public contract in [`INTENT.md`](INTENT.md) and its formal [`Conceptual Domain Model`](docs/concepts/domain-model.md), the Stage-0 plugin operationalizes four core safeguards (see [`SPEC.md`](SPEC.md) for the full operational specification and Trusted Computing Base):
+Built directly on the stable public contract in [`INTENT.md`](INTENT.md) and its formal [`Conceptual Domain Model`](docs/concepts/domain-model.md), the plugin operationalizes four core safeguards (see [`SPEC.md`](SPEC.md) for the full operational specification and Trusted Computing Base):
 
 - **External scientific collaborator, never self-improving:** Investigates strictly external target projects (starting with open continual-learning challenges in [`rbeauchamp/acorn`](https://github.com/rbeauchamp/acorn)) through read-only inspection under default-deny sealed-sphere exclusions, stopping cleanly at a reproducible **Handoff Package** before target adoption or integration.
 - **Monotonic primary-source prior art & honest novelty:** Pins every plausible predating source to an immutable revision (`Unread -> Abstract-Only -> Read-Verified` with full-source Primary Provenance), keeps overlapping discovery claims `Unresolved` while any plausible predating source remains unread, and rejects parameter retuning or inert extensions as structural novelty.
 - **0-bit one-shot blind holdouts & clean-room paired blind review:** Retires spent blind holdouts permanently across campaigns with zero exploratory feedback, requires an independent `Machine-Checked` universal proof for purely deductive discoveries, strips author framing and confidence estimates from complete-ledger **Referee Packets**, and triggers irreversible `Terminal Halt` on gaming or contamination.
-- **Three-way honest outcomes & earned complexity:** Certifies **Verified Discovery Candidates** (`>= 2` distinct blind referees), **Proved Obstructions or Negative Lessons** (`>= 1` referee, with every falsified or unresolved hypothesis published verbatim), and **Verified Prior-Art Baselines** (`>= 1` referee)—shipping zero custom framework code in Stage 0 and earning any future Stage-1+ control-plane software in formally checked Lean 4 only when real friction proves need.
+- **Three-way honest outcomes & earned complexity:** Certifies **Verified Discovery Candidates** (`>= 2` distinct blind referees), **Proved Obstructions or Negative Lessons** (`>= 1` referee, with every falsified or unresolved hypothesis published verbatim), and **Verified Prior-Art Baselines** (`>= 1` referee)—shipping zero custom framework code today and earning optional compiled control-plane software in formally checked Lean 4 only when real friction proves need.
 
 ## Quick Install
 
@@ -32,20 +32,20 @@ agy plugin uninstall arda && agy plugin install https://github.com/rbeauchamp/ar
 ## Usage
 
 - **Automatic on research campaigns:** Once installed, `rules/AGENTS.md` stays silent on routine software edits and activates automatically for external autonomous research campaigns, prior-art audits, and blind-referee staging while enforcing the **Permanent Two-Rule Human Floor**.
-- **On demand:** Invoke `/arda` to launch or govern a Stage-0 research campaign end to end using the four reusable Markdown templates under `skills/arda/templates/` ([Campaign Remit](skills/arda/templates/campaign-remit.md), [Prior-Art Ledger](skills/arda/templates/prior-art-ledger.md), [Referee Packet](skills/arda/templates/referee-packet.md), and [Handoff Package](skills/arda/templates/handoff-package.md)):
+- **On demand:** Invoke `/arda` to launch or govern a research campaign end to end using the four reusable Markdown templates under `skills/arda/templates/` ([Campaign Remit](skills/arda/templates/campaign-remit.md), [Prior-Art Ledger](skills/arda/templates/prior-art-ledger.md), [Referee Packet](skills/arda/templates/referee-packet.md), and [Handoff Package](skills/arda/templates/handoff-package.md)):
 
 ```text
-/arda Start a Stage-0 research campaign on an external target project with a Campaign Remit and Prior-Art Ledger
+/arda Start a research campaign on an external target project with a Campaign Remit and Prior-Art Ledger
 ```
 
 ## Learn More & License
 
 - Stable public Owner Contract, core invariants, and Radical Simplicity: [INTENT.md](INTENT.md)
-- Stage-0 operational specification, artifact contracts, clean-room referee protocol, and Trusted Computing Base: [SPEC.md](SPEC.md)
+- Operational specification, artifact contracts, clean-room referee protocol, and Trusted Computing Base: [SPEC.md](SPEC.md)
 - Formal Halpin ORM 2 conceptual domain model and orthogonal lifecycle state machines: [docs/concepts/domain-model.md](docs/concepts/domain-model.md)
 - 2026 primary-source research synthesis and proving-ground playbooks: [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md)
 - Primary-source continual-RL literature ledger (`Read-Verified` provenance and Rival Steelmen): [docs/research/literature-ledger.md](docs/research/literature-ledger.md)
-- Stage-0 zero-install verification report (OpenAlex REST, Lean `v4.37.1` `grind?` trial, and Playbook D Spike A): [docs/research/stage0-verification-report.md](docs/research/stage0-verification-report.md)
+- Initial zero-install verification report (OpenAlex REST, Lean `v4.37.1` `grind?` trial, and Playbook D Spike A): [docs/research/stage0-verification-report.md](docs/research/stage0-verification-report.md)
 - Release history: [CHANGELOG.md](CHANGELOG.md)
 - Contributing & repository coding-agent rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security & conduct: [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

@@ -1,19 +1,19 @@
-# ARDA Stage-0 Operational Specification (`v0.1.0`)
+# ARDA Operational Specification
 
-This specification defines how `arda` operates in **Stage 0** as an install-and-go Antigravity plugin with zero custom general-purpose software. It sits directly beneath the implementation-independent Owner Contract in [INTENT.md](INTENT.md) and its formal [Conceptual Domain Model](docs/concepts/domain-model.md), translating every static invariant and orthogonal lifecycle transition into concrete plugin surfaces, artifact contracts, clean-room blind refereeing rules, automated repository checks, and an honest Stage-0 Trusted Computing Base. For a plain-English overview and one-step installation, see [README.md](README.md).
+This specification defines how `arda` operates as a workflow-only, install-and-go Antigravity plugin with zero custom general-purpose software. It sits directly beneath the implementation-independent Owner Contract in [INTENT.md](INTENT.md) and its formal [Conceptual Domain Model](docs/concepts/domain-model.md), translating every static invariant and orthogonal lifecycle transition into concrete plugin surfaces, artifact contracts, clean-room blind refereeing rules, automated repository checks, and an honest Trusted Computing Base. For a plain-English overview and one-step installation, see [README.md](README.md).
 
 ---
 
-## 1. Stage-0 Scope & Plugin Surface
+## 1. Scope & Plugin Surface
 
-`arda` enforces **earned complexity**: Stage 0 ships zero custom-authored Python, Go, Rust, JavaScript, TypeScript, or Lean 4 control-plane binaries. Researchers install one portable plugin bundle and run disciplined, auditable campaigns immediately using plain Markdown artifacts, clean-room isolation, and existing external target-domain verifiers. Future Stage-1+ control-plane software enters only when measured multi-campaign friction proves it earns its keep, authored in formally checked Lean 4 per [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md).
+`arda` enforces **earned complexity**: the current workflow-only plugin ships zero custom-authored Python, Go, Rust, JavaScript, TypeScript, or Lean 4 control-plane binaries. Researchers install one portable plugin bundle and run disciplined, auditable campaigns immediately using plain Markdown artifacts, clean-room isolation, and existing external target-domain verifiers. Optional future compiled control-plane software enters only when measured multi-campaign friction proves it earns its keep, authored in formally checked Lean 4 per [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md).
 
-| Path | Stage-0 Role | Normative Requirement |
+| Path | Role | Normative Requirement |
 | :--- | :--- | :--- |
 | [plugin.json](plugin.json) | Antigravity plugin manifest (`v0.1.0`) | Valid JSON adhering to `https://antigravity.google/schemas/v1/plugin.json`; `logo` resolves to `assets/logo.svg`; passes `agy plugin validate --strict .` with `0` errors and `0` warnings. |
 | [assets/logo.svg](assets/logo.svg) | Vector plugin icon | Self-contained `#0f172a` SVG icon with zero external assets or scripts. |
 | [rules/AGENTS.md](rules/AGENTS.md) | Portable always-on plugin rule | Compact trigger gate (silent on routine edits), Permanent Two-Rule Human Floor, and non-negotiable campaign guardrails; no YAML frontmatter; root `AGENTS.md` is forbidden alongside root `plugin.json`. |
-| [skills/arda/SKILL.md](skills/arda/SKILL.md) | On-demand `/arda` campaign skill | Step-by-step Stage-0 scientific-method procedure aligned 1:1 with `INTENT.md` and `docs/concepts/domain-model.md`. |
+| [skills/arda/SKILL.md](skills/arda/SKILL.md) | On-demand `/arda` campaign skill | Step-by-step scientific-method procedure aligned 1:1 with `INTENT.md` and `docs/concepts/domain-model.md`. |
 | `skills/arda/templates/*.md` | Reusable campaign artifacts | Four tight Markdown templates (`campaign-remit.md`, `prior-art-ledger.md`, `referee-packet.md`, `handoff-package.md`) capturing every mandatory contract field. |
 | [scripts/check-docs.sh](scripts/check-docs.sh) | Repository verification gate | POSIX `sh` hygiene, plugin-structure, link, zero-Python, and `policy: forbid` gate run locally and in [`.github/workflows/check.yml`](.github/workflows/check.yml). |
 
@@ -21,9 +21,9 @@ This specification defines how `arda` operates in **Stage 0** as an install-and-
 
 ## 2. Normative Mapping to `INTENT.md` & Domain Model
 
-Every static constraint and orthogonal state machine in [INTENT.md](INTENT.md) and [docs/concepts/domain-model.md](docs/concepts/domain-model.md) maps explicitly to Stage-0 operational surfaces below:
+Every static constraint and orthogonal state machine in [INTENT.md](INTENT.md) and [docs/concepts/domain-model.md](docs/concepts/domain-model.md) maps explicitly to operational surfaces below:
 
-| Contract Invariant / State Machine | Stage-0 Operational Surface | Required Behavior |
+| Contract Invariant / State Machine | Operational Surface | Required Behavior |
 | :--- | :--- | :--- |
 | **Human Owner Authority & Permanent Two-Rule Human Floor** | `rules/AGENTS.md`, `SKILL.md` Step 0 & Step 5, `campaign-remit.md` §7 | Exclusive Human Owner approval before crossing Irreversible Doors, Weakening Guarantees, genuine intent ambiguity, sealed-sphere edits, or cap/scope expansion; unattended automation never authorizes, pause-resolves, or aborts. |
 | **External Non-Self-Improvement & Target-Boundary Non-Weakening** | `rules/AGENTS.md`, `SKILL.md` Step 0, `campaign-remit.md` §2 | `TargetProject != arda`; strictly read-only external inspection enforcing the strictest intersection of `arda` invariants and stricter target-declared rules. |
@@ -41,9 +41,9 @@ Every static constraint and orthogonal state machine in [INTENT.md](INTENT.md) a
 
 ---
 
-## 3. Stage-0 Artifact Contracts
+## 3. Artifact Contracts
 
-Every completing Stage-0 campaign instantiates four plain Markdown records derived from `skills/arda/templates/` inside its isolated campaign workspace (never inside a Target Project checkout):
+Every completing campaign instantiates four plain Markdown records derived from `skills/arda/templates/` inside its isolated campaign workspace (never inside a Target Project checkout):
 
 1. **[Campaign Remit](skills/arda/templates/campaign-remit.md):** Admits the campaign into `Active`. Must specify a non-empty Research Question, external `TargetProject != arda`, disjoint actor assignments, read-only Target Boundary with Target-Boundary Non-Weakening, exhaustive Sealed Target Sphere exclusions, frozen independently owned Evaluation Protocol (including pre-registered Statistical Error Control where empirical or multi-hypothesis), explicit Resource Cap, and Permanent Two-Rule Human Floor pause triggers.
 2. **[Prior-Art Ledger](skills/arda/templates/prior-art-ledger.md):** Tracks domain-wide prior-art completeness. Must declare an auditable search scope, pin every source to an immutable revision, enforce monotonic `Unread -> Abstract-Only -> Read-Verified` transitions with Primary Provenance on every `Read-Verified` row, and record every Blind Referee completeness addition starting at `Unread`.
@@ -54,7 +54,7 @@ Every completing Stage-0 campaign instantiates four plain Markdown records deriv
 
 ## 4. Clean-Room Blind Referee Isolation Protocol
 
-Stage-0 blind refereeing relies on strict clean-room staging so investigators cannot anchor reviewers, cherry-pick evidence, or shop verdicts:
+Clean-room blind refereeing relies on strict staging isolation so investigators cannot anchor reviewers, cherry-pick evidence, or shop verdicts:
 
 1. **Isolated read-only staging directory:** For each review round, stage a fresh read-only directory containing **only** the Campaign Remit, Prior-Art Ledger, exact primary diffs/artifacts, complete unedited Primary Evidence ledger, and the blank Referee Packet audit rubric. Exclude investigator scratch transcripts, self-assessments, rankings, and persuasive summaries.
 2. **Independent assignment & fresh context:** Assign Blind Referees independently of `Investigator(C)` (`>= 2` distinct referees for **Verified Discovery Candidate**; `>= 1` for **Proved Obstruction or Negative Lesson** or **Verified Prior-Art Baseline**). Launch each referee in a brand-new, uncontaminated session with read-only access to the staged packet and zero visibility into investigator reasoning or peer verdicts.
@@ -65,7 +65,7 @@ Stage-0 blind refereeing relies on strict clean-room staging so investigators ca
 
 ## 5. Repository Verification Checks
 
-All changes to `rbeauchamp/arda` must pass the deterministic Stage-0 repository checks locally and in [`.github/workflows/check.yml`](.github/workflows/check.yml):
+All changes to `rbeauchamp/arda` must pass the deterministic repository checks locally and in [`.github/workflows/check.yml`](.github/workflows/check.yml):
 
 - **Strict Antigravity plugin validation (local):** `agy plugin validate --strict .` exits `0` with `0` errors and `0` warnings.
 - **Shell syntax & static analysis:** `sh -n scripts/check-docs.sh` and `shellcheck scripts/check-docs.sh` exit `0`.
@@ -73,17 +73,17 @@ All changes to `rbeauchamp/arda` must pass the deterministic Stage-0 repository 
 
 ---
 
-## 6. Stage-0 Trusted Computing Base (TCB) & Harness Support
+## 6. Trusted Computing Base (TCB) & Harness Support
 
-Following `arda`'s honest evidence commitment, Stage 0 distinguishes **mechanically checked** repository guarantees from **process-enforced and assumed** campaign boundaries:
+Following `arda`'s honest evidence commitment, the workflow-only plugin distinguishes **mechanically checked** repository guarantees from **process-enforced and assumed** campaign boundaries:
 
-- **Mechanically Checked in Stage 0 (Repository & Packaging Boundary):** Valid `plugin.json` schema/fields (`jq` and `agy plugin validate --strict .`), absence of root `AGENTS.md`, presence of required plugin/contract/template files, POSIX shell lint (`sh -n`, `shellcheck`), zero `.py` files, `policy: forbid` test-path rejection, relative link resolution, machine-local path and raw HTML scanning (`scripts/check-docs.sh`), GPG-signed commits, and GitHub Actions CI.
-- **Stage-0 Trusted Computing Base (Process-Enforced / Assumed Outside Mechanical Code):**
-  1. **Host reasoning engine & agent harness compliance:** Faithfully following `rules/AGENTS.md`, `skills/arda/SKILL.md`, anti-anchoring rules, monotonic prior-art provenance, and irreversible `Terminal Halt` / zero critique recycling without a compiled Stage-1 control-plane ledger.
+- **Mechanically Checked Today (Repository & Packaging Boundary):** Valid `plugin.json` schema/fields (`jq` and `agy plugin validate --strict .`), absence of root `AGENTS.md`, presence of required plugin/contract/template files, POSIX shell lint (`sh -n`, `shellcheck`), zero `.py` files, `policy: forbid` test-path rejection, relative link resolution, machine-local path and raw HTML scanning (`scripts/check-docs.sh`), GPG-signed commits, and GitHub Actions CI.
+- **Workflow-Only Trusted Computing Base (Process-Enforced / Assumed Outside Mechanical Code):**
+  1. **Host reasoning engine & agent harness compliance:** Faithfully following `rules/AGENTS.md`, `skills/arda/SKILL.md`, anti-anchoring rules, monotonic prior-art provenance, and irreversible `Terminal Halt` / zero critique recycling without a compiled control-plane ledger.
   2. **Antigravity plugin loader:** Discovering `plugin.json`, loading `rules/AGENTS.md`, and exposing `skills/arda/SKILL.md` faithfully.
   3. **Host OS, Git & filesystem isolation:** Enforcing read-only target clones, clean-room staging permissions, and default-deny air-gapping of Sealed Target Spheres (including residual same-UID host read boundaries when no OS VM is used).
   4. **External target-domain verifiers & literature tools:** Correctness of external proof kernels, compilers, statistical tools, literature APIs, and full-document readers used during campaigns.
   5. **Referee independence & residual correlated priors:** Genuine context isolation during clean-room staging plus residual shared priors across independent referee sessions or model families.
   6. **Human Owner judgment:** Authoritative resolution of genuine intent ambiguity and the Permanent Two-Rule Human Floor.
-- **How Future Stage 1 Shrinks the TCB (Only When Earned):** When multi-campaign friction warrants custom control-plane software, Stage 1 moves seed disjointness, monotonic `Read-Verified` provenance checks, paired two-referee outcome judgments, and sealed-sphere boundary hooks from Stage-0 process discipline into a small, formally specified and machine-checked pure Lean 4 core (`ArdaCore`) with a minimal logic-free shell, without ever altering [INTENT.md](INTENT.md).
-- **Harness Support:** First-class install-and-go packaging ships for Antigravity (`agy`). Because Stage 0 consists exclusively of plain Markdown specifications, rules, skills, and templates, any other research workflow or coding-agent harness can adopt the same protocol directly without custom runtime dependencies.
+- **How Optional Future Compiled Guardrails Shrink the TCB (Only When Earned):** When multi-campaign friction warrants custom control-plane software, a small, formally specified and machine-checked pure Lean 4 core (`ArdaCore`) with a minimal logic-free shell moves seed disjointness, monotonic `Read-Verified` provenance checks, paired two-referee outcome judgments, and sealed-sphere boundary hooks from process discipline into mechanical checks, without ever altering [INTENT.md](INTENT.md).
+- **Harness Support:** First-class install-and-go packaging ships for Antigravity (`agy`). Because the workflow-only plugin consists exclusively of plain Markdown specifications, rules, skills, and templates, any other research workflow or coding-agent harness can adopt the same protocol directly without custom runtime dependencies.
