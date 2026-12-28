@@ -10,7 +10,7 @@ user-invocable: true
 
 # arda — Scientific-Method Research Workflow
 
-Run an honest, reproducible autonomous research campaign aligned 1:1 with [INTENT.md](../../INTENT.md), [docs/concepts/domain-model.md](../../docs/concepts/domain-model.md), and [SPEC.md](../../SPEC.md). `arda` currently operates as a workflow-only plugin with zero custom general-purpose software: every campaign guard is executed transparently through the four artifact templates under `templates/` and strict clean-room isolation.
+Run an honest, reproducible autonomous research campaign aligned 1:1 with [INTENT.md](../../INTENT.md), [docs/concepts/domain-model.md](../../docs/concepts/domain-model.md), and [SPEC.md](../../SPEC.md). While `arda` ships a formally verified pure Lean 4 validation library (`ArdaCore`; see [SPEC.md](../../SPEC.md)), no CLI shell is wired yet, so this skill executes every campaign guard transparently through the four artifact templates under `templates/` and strict clean-room isolation.
 
 ## Step 0: Scope Gate, Role Separation & Campaign Remit Admission
 
