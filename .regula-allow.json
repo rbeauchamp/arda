@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "allow": [
+    {
+      "rule": "RG3010",
+      "module": "Arda",
+      "imported": "Arda.Types",
+      "reason": "Top-level Arda library barrel intentionally re-exports Arda.Types for downstream Lean importers."
+    }
+  ]
+}

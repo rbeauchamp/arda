@@ -97,7 +97,7 @@ if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/n
   fi
 fi
 
-untracked_py="$(find . -not -path './.git/*' -type f -name '*.py' -print)"
+untracked_py="$(find . -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' -type f -name '*.py' -print)"
 if [ -n "$untracked_py" ]; then
   printf 'ERROR: forbidden Python files found in workspace:\n%s\n' "$untracked_py" >&2
   fail=1
@@ -110,14 +110,14 @@ if command -v shellcheck >/dev/null 2>&1; then
   fi
 fi
 
-forbidden_tests="$(find . -maxdepth 4 -not -path './.git/*' \( -name 'tests' -o -name 'test' -o -name '*_test.*' -o -name '*.test.*' \) -print)"
+forbidden_tests="$(find . -maxdepth 4 -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' \( -name 'tests' -o -name 'test' -o -name '*_test.*' -o -name '*.test.*' \) -print)"
 if [ -n "$forbidden_tests" ]; then
   printf 'ERROR: forbidden test paths found (policy: forbid):\n%s\n' "$forbidden_tests" >&2
   fail=1
 fi
 
 # Scan tracked text files for machine-local paths and file:// URIs (skip this script).
-find . -not -path './.git/*' -not -path './scripts/check-docs.sh' -type f \( -name '*.md' -o -name '*.yml' -o -name '*.yaml' -o -name '*.json' -o -name '*.toml' -o -name '*.svg' -o -name '*.sh' \) -print | sort > "$tmp_list"
+find . -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' -not -path './scripts/check-docs.sh' -type f \( -name '*.md' -o -name '*.yml' -o -name '*.yaml' -o -name '*.json' -o -name '*.toml' -o -name '*.svg' -o -name '*.sh' \) -print | sort > "$tmp_list"
 while IFS= read -r f; do
   if grep -n -E '(/Users/|/home/|file:///|[A-Za-z]:\\Users\\)' "$f" >&2; then
     printf 'ERROR: machine-local path or file URI detected in %s\n' "$f" >&2
@@ -126,7 +126,7 @@ while IFS= read -r f; do
 done < "$tmp_list"
 
 # Scan Markdown files outside fenced code blocks for raw HTML block openers and broken relative links.
-find . -not -path './.git/*' -type f -name '*.md' -print | sort > "$tmp_list"
+find . -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' -type f -name '*.md' -print | sort > "$tmp_list"
 while IFS= read -r f; do
   dir="$(dirname "$f")"
   if ! awk '

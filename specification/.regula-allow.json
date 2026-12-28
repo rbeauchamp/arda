@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "allow": [
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Codes",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Codes for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Healthy",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Healthy for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Records",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Records for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Adequacy",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Adequacy for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Explanations",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Explanations for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Deliverables",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Deliverables for spec-check and downstream importers."
+    }
+  ]
+}

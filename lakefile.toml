@@ -1,0 +1,28 @@
+name = "arda"
+defaultTargets = ["ArdaCore", "Arda"]
+lintDriver = "regula/lint"
+lintDriverArgs = ["standard-logical"]
+
+[[require]]
+name = "regula"
+git = "https://github.com/rbeauchamp/regula"
+rev = "v0.20.1"
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warningAsError = true
+linter.redundantVisibility = true
+linter.omit = true
+linter.extra.dupNamespace = true
+linter.extra.unnecessarySeqFocus = true
+linter.extra.unreachableTactic = true
+linter.unusedVariables.analyzeTactics = true
+
+[[lean_lib]]
+name = "ArdaCore"
+roots = ["Arda.Types"]
+
+[[lean_lib]]
+name = "Arda"
+roots = ["Arda"]

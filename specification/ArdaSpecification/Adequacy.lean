@@ -1,0 +1,2405 @@
+module
+
+public import LeanIntent.Progress
+public import LeanIntent.TrivialWitnesses
+public import ArdaSpecification.Codes
+public import ArdaSpecification.Healthy
+public import ArdaSpecification.Records
+import all Init.Prelude
+
+@[expose] public section
+
+namespace ArdaSpecification.Adequacy
+
+open LeanIntent
+open Arda
+open ArdaSpecification.Codes
+open ArdaSpecification.Healthy
+open ArdaSpecification.Records
+
+section GenericHelpers
+
+theorem declProd_clock_split {n : Lean.Name} {ps a rest : Ty}
+    (hne : n ≠ Clock.codeName)
+    (k : ArgClock [.decl n ps (.prod a rest)])
+    (hk : (∃ xs ys, xs ≠ ys ∧ k.read xs = k.read ys) ∨ k.InClock)
+    (x y1 y2 : (Ty.decl n ps (.prod a rest)).denote)
+    (h1 : x.1 = y1.1) (h2 : x.2 = y2.2) :
+    k.read (x, ()) = k.read (y1, ()) ∨ k.read (x, ()) = k.read (y2, ()) := by
+  rcases k with ⟨p, path, reading⟩
+  cases path with
+  | there q => cases q
+  | here q =>
+    cases q with
+    | self =>
+      cases reading with
+      | value =>
+        rcases hk with ⟨⟨u, ⟨⟩⟩, ⟨v, ⟨⟩⟩, hne', heq⟩ | ⟨_, _, heq⟩
+        · exact absurd (Prod.ext heq rfl) hne'
+        · cases heq; exact absurd rfl hne
+      | count cnt => cases cnt
+    | fields _ fp =>
+      cases fp with
+      | step st fp' =>
+        cases st with
+        | decl =>
+          cases fp' with
+          | head _ q' =>
+            exact Or.inl (by
+              simp [ArgClock.read, Place.ArgPath.read, Place.Path.get, Place.FieldPath.get,
+                Place.Step.iso, Iso.refl, h1])
+          | tail _ fp'' =>
+            exact Or.inr (by
+              simp [ArgClock.read, Place.ArgPath.read, Place.Path.get, Place.FieldPath.get,
+                Place.Step.iso, Iso.refl, h2])
+          | step st' _ => cases st'
+
+theorem list_nodup_iff_count_le_one {α : Type} [DecidableEq α] (xs : List α) :
+    xs.Nodup ↔ ∀ x, xs.count x ≤ 1 := by
+  induction xs with
+  | nil => simp
+  | cons a rest ih =>
+    rw [List.nodup_cons, ih]
+    constructor
+    · rintro ⟨hna, hrest⟩ x
+      by_cases hxa : x = a
+      · subst hxa
+        have hzero : rest.count x = 0 := List.count_eq_zero.mpr hna
+        simp [hzero]
+      · rw [List.count_cons_of_ne (Ne.symm hxa)]
+        exact hrest x
+    · intro h
+      refine ⟨?_, fun x => ?_⟩
+      · intro hmem
+        have hpos : 0 < rest.count a := List.count_pos_iff.mpr hmem
+        have hle := h a
+        simp at hle
+        omega
+      · have hle := h x
+        by_cases hxa : x = a
+        · subst hxa
+          simp at hle
+          omega
+        · rw [List.count_cons_of_ne (Ne.symm hxa)] at hle
+          exact hle
+
+theorem exists_count_ge_two_of_not_nodup {α : Type} [DecidableEq α] {xs : List α}
+    (h : ¬ xs.Nodup) : ∃ x, xs.count x ≥ 2 := by
+  rw [list_nodup_iff_count_le_one] at h
+  have ⟨x, hx⟩ := Classical.not_forall.mp h
+  exact ⟨x, by omega⟩
+
+theorem not_nodup_of_count_ge_two {α : Type} [DecidableEq α] {xs : List α} {x : α}
+    (hc : xs.count x ≥ 2) : ¬ xs.Nodup := by
+  intro hn
+  have hle := (list_nodup_iff_count_le_one xs).mp hn x
+  omega
+
+theorem not_nodup_of_getElem_eq {α : Type} {xs : List α} {i j : Nat}
+    (hi : i < xs.length) (hj : j < xs.length) (hne : i ≠ j) (heq : xs[i] = xs[j]) :
+    ¬ xs.Nodup := by
+  induction xs generalizing i j with
+  | nil => cases hi
+  | cons a rest ih =>
+    intro hnodup
+    rw [List.nodup_cons] at hnodup
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact hne rfl
+      | succ j' =>
+        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at heq
+        exact hnodup.1 (heq ▸ List.getElem_mem (Nat.lt_of_succ_lt_succ hj))
+    | succ i' =>
+      cases j with
+      | zero =>
+        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at heq
+        exact hnodup.1 (heq.symm ▸ List.getElem_mem (Nat.lt_of_succ_lt_succ hi))
+      | succ j' =>
+        simp only [List.getElem_cons_succ] at heq
+        exact ih (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hj)
+          (fun h => hne (congrArg Nat.succ h)) heq hnodup.2
+
+theorem exists_getElem_eq_of_not_nodup {α : Type} {xs : List α} (h : ¬ xs.Nodup) :
+    ∃ (i j : Nat) (hi : i < xs.length) (hj : j < xs.length), i ≠ j ∧ xs[i] = xs[j] := by
+  induction xs with
+  | nil => exact absurd List.nodup_nil h
+  | cons a rest ih =>
+    by_cases hmem : a ∈ rest
+    · obtain ⟨j, hj, heq⟩ := List.mem_iff_getElem.mp hmem
+      exact ⟨0, j + 1, Nat.zero_lt_succ _, Nat.succ_lt_succ hj, by omega, by simpa using heq.symm⟩
+    · have hrest : ¬ rest.Nodup := fun hr => h (List.nodup_cons.mpr ⟨hmem, hr⟩)
+      obtain ⟨i, j, hi, hj, hne, heq⟩ := ih hrest
+      exact ⟨i + 1, j + 1, Nat.succ_lt_succ hi, Nat.succ_lt_succ hj, by omega, by simpa using heq⟩
+
+def isPrefixBool {α : Type} [BEq α] : List α → List α → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => (a == b) && isPrefixBool as bs
+
+def isInfixBool {α : Type} [BEq α] (needle : List α) : List α → Bool
+  | [] => needle.isEmpty
+  | x :: xs => isPrefixBool needle (x :: xs) || isInfixBool needle xs
+
+theorem isPrefixBool_eq_true_iff {α : Type} [DecidableEq α] (xs ys : List α) :
+    isPrefixBool xs ys = true ↔ xs <+: ys := by
+  induction xs generalizing ys with
+  | nil => simp [isPrefixBool]
+  | cons a as ih =>
+    cases ys with
+    | nil => simp [isPrefixBool]
+    | cons b bs =>
+      simp [isPrefixBool, ih]
+
+theorem isInfixBool_eq_true_iff {α : Type} [DecidableEq α] (needle haystack : List α) :
+    isInfixBool needle haystack = true ↔ needle <:+: haystack := by
+  induction haystack with
+  | nil =>
+    cases needle <;> simp [isInfixBool]
+  | cons x xs ih =>
+    simp only [isInfixBool, Bool.or_eq_true, isPrefixBool_eq_true_iff, ih]
+    constructor
+    · rintro (⟨t, ht⟩ | ⟨s, t, hst⟩)
+      · exact ⟨[], t, by simpa using ht⟩
+      · exact ⟨x :: s, t, by simpa [List.cons_append] using congrArg (x :: ·) hst⟩
+    · rintro ⟨s, t, hst⟩
+      cases s with
+      | nil =>
+        exact Or.inl ⟨t, by simpa using hst⟩
+      | cons y ys =>
+        simp only [List.cons_append, List.cons.injEq] at hst
+        exact Or.inr ⟨ys, t, hst.2⟩
+
+theorem healthy_nonBlankText_iff (s : String) :
+    Healthy.nonBlankText s ↔ Records.HasNonWhitespace s := Iff.rfl
+
+theorem healthy_sha256Digest_iff (s : String) :
+    Healthy.sha256Digest s ↔ Records.IsSha256Hex s := Iff.rfl
+
+theorem healthy_stripLeadingWs_eq (cs : List Char) :
+    Healthy.stripLeadingWs cs = Records.dropLeadingWs cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.stripLeadingWs, Records.dropLeadingWs, ih]
+
+theorem healthy_isSelfTargetArda_iff (s : String) :
+    Healthy.isSelfTargetArda s ↔ Records.IsArdaTarget s := by
+  simp [Healthy.isSelfTargetArda, Records.IsArdaTarget,
+    Healthy.canonicalLowerChars, Records.normLowerChars, healthy_stripLeadingWs_eq]
+
+theorem healthy_readingRank_eq (st : PriorArtState) :
+    Healthy.readingRank st = Records.priorArtRank st := by
+  cases st <;> rfl
+
+theorem healthy_containsTokenCI_iff (m t : String) :
+    Healthy.containsTokenCI m t ↔ Records.ContainsMarker m t := Iff.rfl
+
+theorem healthy_sumDurationsMs_eq (es : List ComputeEntry) :
+    Healthy.sumDurationsMs es = Records.itemizedDurationMs es := by
+  induction es with
+  | nil => rfl
+  | cons e rest ih => simp [Healthy.sumDurationsMs, Records.itemizedDurationMs, ih]
+
+theorem healthy_minRefereesFor_eq (o : OutcomeKind) :
+    Healthy.minRefereesFor o = Records.requiredMinReferees o := by
+  cases o <;> rfl
+
+theorem healthy_disallowedStatusFor_iff (o : OutcomeKind) (s : EpistemicStatus) :
+    Healthy.disallowedStatusFor o s ↔ Records.ForbiddenStatusFor o s := by
+  cases o <;> exact Iff.rfl
+
+theorem healthy_supportingStatusFor_iff (o : OutcomeKind) (s : EpistemicStatus) :
+    Healthy.supportingStatusFor o s ↔ Records.QualifyingStatusFor o s := by
+  cases o <;> exact Iff.rfl
+
+theorem verdicts_all_false_fn {A B : Type} [HasCode A] [HasCode B]
+    (hconst : ∀ v, ∃ b : B, Degenerate.constantSubject (W := A → B) v = fun _ => b)
+    (hnoProj : ArgProj.all (Covered.sig (W := A → B)).out (Covered.sig (W := A → B)).args = [])
+    (r : IntentRecord (A → B))
+    (hnoConst : ∀ b : B, ¬ r.Meets (fun _ => b)) :
+    Verdicts r (List.replicate (degenerate (A → B)).length false) := by
+  rw [verdicts_correct]
+  refine ⟨by simp, fun i hbi hd => ?_⟩
+  simp only [List.getElem_replicate, Bool.false_eq_true, false_iff, not_exists, not_and]
+  intro w hIs hDom hProps
+  have hMeets : r.Meets w := ⟨hDom, hProps⟩
+  cases hdeg : (degenerate (A → B))[i] with
+  | const v =>
+    rw [hdeg] at hIs
+    subst hIs
+    obtain ⟨b, hbEq⟩ := hconst v
+    rw [hbEq] at hMeets
+    exact hnoConst b hMeets
+  | others =>
+    rw [hdeg] at hIs
+    obtain ⟨v, _, _, rfl⟩ := hIs
+    obtain ⟨b, hbEq⟩ := hconst v
+    rw [hbEq] at hMeets
+    exact hnoConst b hMeets
+  | proj p =>
+    have hp : p ∈ ArgProj.all (Covered.sig (W := A → B)).out (Covered.sig (W := A → B)).args :=
+      ArgProj.mem_all p
+    rw [hnoProj] at hp
+    exact nomatch hp
+
+theorem witnessVerdicts_whole_all_false_fn {A B : Type} [HasCode A] [HasCode B]
+    (hstray : (Covered.sig (W := A → B)).strayClock = false)
+    (hargsLen : (Covered.sig (W := A → B)).args.length = 1)
+    (hconst : ∀ v, ∃ b : B, Degenerate.constantSubject (W := A → B) v = fun _ => b)
+    (hnoProj : ArgProj.all (Covered.sig (W := A → B)).out (Covered.sig (W := A → B)).args = [])
+    (r : IntentRecord (A → B)) (hdom : r.dom = []) (c : Clause (A → B))
+    (hnoConst : ∀ b : B, ¬ c.holds (fun _ => b))
+    (hnoClock : ∀ k ∈ (Covered.sig (W := A → B)).clocks,
+      ∃ xs ys : Sig.Args (Covered.sig (W := A → B)).args,
+        k.read xs = k.read ys ∧
+        ∀ f : A → B, c.holds f →
+          ((Covered.iso (W := A → B)).to f).apply xs ≠ ((Covered.iso (W := A → B)).to f).apply ys) :
+    WitnessVerdicts (Pair.whole r c) (List.replicate (witnesses (A → B)).length false) := by
+  have hConstFail : ∀ w : A → B, Witness.Constant w → ¬ c.holds w := by
+    rintro w ⟨v, rfl⟩ hc
+    obtain ⟨b, hbEq⟩ := hconst v
+    rw [hbEq] at hc
+    exact hnoConst b hc
+  have hTableFail : ¬ (Witness.table : Witness (Covered.sig (W := A → B))).Meets (Pair.whole r c) := by
+    intro ht
+    obtain ⟨w, hcw, hpost⟩ := ht PUnit.unit trivial
+    exact hConstFail w hcw (hpost (IntentRecord.dom_of_nil hdom w))
+  rw [witnessVerdicts_correct]
+  refine ⟨hstray, by simp, fun i _ hd => ?_⟩
+  simp only [List.getElem_replicate, Bool.false_eq_true, false_iff]
+  have hmem : (witnesses (A → B))[i] ∈ witnesses (A → B) := List.getElem_mem hd
+  cases hw : (witnesses (A → B))[i] with
+  | vacuous =>
+    intro hv
+    exact hTableFail (Witness.table_meets_of_vacuous hv)
+  | table =>
+    exact hTableFail
+  | blind j =>
+    have hmem' : Witness.blind j ∈ (Covered.sig (W := A → B)).witnesses := by
+      rw [← hw]
+      exact hmem
+    rcases (Sig.mem_witnesses_iff _).mp hmem' with h | h | ⟨hlen, _, _⟩ | ⟨_, _, h⟩ | ⟨_, _, h⟩
+    · cases h
+    · cases h
+    · omega
+    · cases h
+    · cases h
+  | fixed d =>
+    intro ⟨w, hIs, hMet⟩
+    have hc := hMet PUnit.unit trivial (IntentRecord.dom_of_nil hdom w)
+    cases d with
+    | const v =>
+      exact hConstFail w ⟨v, hIs⟩ hc
+    | others =>
+      obtain ⟨v, _, _, rfl⟩ := hIs
+      exact hConstFail _ ⟨v, rfl⟩ hc
+    | proj p =>
+      have hp : p ∈ ArgProj.all (Covered.sig (W := A → B)).out (Covered.sig (W := A → B)).args :=
+        ArgProj.mem_all p
+      rw [hnoProj] at hp
+      exact nomatch hp
+  | timed k =>
+    have hmem' : Witness.timed k ∈ (Covered.sig (W := A → B)).witnesses := by
+      rw [← hw]
+      exact hmem
+    have hk : k ∈ (Covered.sig (W := A → B)).clocks := by
+      rcases (Sig.mem_witnesses_iff _).mp hmem' with h | h | ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨k', hk', heq⟩
+      · cases h
+      · cases h
+      · cases h
+      · cases h
+      · cases heq
+        exact (Sig.mem_clocks_iff k).mpr hk'
+    intro ht
+    obtain ⟨w, htb, hpost⟩ := ht PUnit.unit trivial
+    have hcw := hpost (IntentRecord.dom_of_nil hdom w)
+    obtain ⟨xs, ys, hread, hneq⟩ := hnoClock k hk
+    exact hneq w hcw (htb xs ys hread)
+
+end GenericHelpers
+
+section SeedsAdequacy
+
+theorem validSeedLedger_iff_healthy (ledger : SeedLedger) :
+    ValidSeedLedger ledger ↔ HealthySeedLedger ledger := Iff.rfl
+
+theorem seedRefusal_classified (ledger : SeedLedger) (err : SeedError)
+    (h : SeedRefusal ledger err) : ¬ HealthySeedLedger ledger := by
+  intro ⟨hne, horig, hnodup, hret⟩
+  cases h with
+  | emptySeedLedger he => exact hne he
+  | blankSeedOrigin hmem hnb => exact hnb (horig _ hmem)
+  | @duplicateSeed i j hi hj hneIdx hseed _ =>
+    have hi' : i < (ledger.entries.map (·.seed)).length := by simp [hi]
+    have hj' : j < (ledger.entries.map (·.seed)).length := by simp [hj]
+    exact not_nodup_of_getElem_eq hi' hj' hneIdx (by simp [hseed]) hnodup
+  | @crossNamespaceCollision i j hi hj hneIdx hseed _ =>
+    have hi' : i < (ledger.entries.map (·.seed)).length := by simp [hi]
+    have hj' : j < (ledger.entries.map (·.seed)).length := by simp [hj]
+    exact not_nodup_of_getElem_eq hi' hj' hneIdx (by simp [hseed]) hnodup
+  | retiredHoldoutReuse hmem hre => exact hret _ hmem hre
+
+theorem validSeedLedger_and_refusal_disjoint {ledger : SeedLedger} {err : SeedError}
+    (hv : ValidSeedLedger ledger) (hr : SeedRefusal ledger err) : False :=
+  seedRefusal_classified ledger err hr hv
+
+theorem validSeedLedger_total (ledger : SeedLedger) :
+    ValidSeedLedger ledger ∨ ∃ err, SeedRefusal ledger err := by
+  by_cases hne : ledger.entries = []
+  · exact .inr ⟨.emptySeedLedger, .emptySeedLedger hne⟩
+  by_cases horig : ∀ e ∈ ledger.entries, HasNonWhitespace e.origin
+  · by_cases hnodup : (ledger.entries.map (·.seed)).Nodup
+    · by_cases hret : ∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds
+      · exact .inl ⟨hne, horig, hnodup, hret⟩
+      · have ⟨e, he⟩ := Classical.not_forall.mp hret
+        have ⟨hmem, hre⟩ := Classical.not_imp.mp he
+        exact .inr ⟨.retiredHoldoutReuse e.seed, .retiredHoldoutReuse hmem (Classical.not_not.mp hre)⟩
+    · obtain ⟨i, j, hi', hj', hneIdx, hseed'⟩ := exists_getElem_eq_of_not_nodup hnodup
+      have hi : i < ledger.entries.length := by simpa using hi'
+      have hj : j < ledger.entries.length := by simpa using hj'
+      have hseed : ledger.entries[i].seed = ledger.entries[j].seed := by simpa using hseed'
+      by_cases hns : ledger.entries[i].seedNamespace = ledger.entries[j].seedNamespace
+      · exact .inr ⟨_, .duplicateSeed hi hj hneIdx hseed hns⟩
+      · exact .inr ⟨_, .crossNamespaceCollision hi hj hneIdx hseed hns⟩
+  · have ⟨e, he⟩ := Classical.not_forall.mp horig
+    have ⟨hmem, hnb⟩ := Classical.not_imp.mp he
+    exact .inr ⟨.blankSeedOrigin e.seed, .blankSeedOrigin hmem hnb⟩
+
+def sampleValidSeeds : SeedLedger where
+  entries :=
+    [ ⟨101, .exploratory, "exp-01"⟩
+    , ⟨202, .blindHoldout, "hold-01"⟩ ]
+  retiredHoldoutSeeds := [999]
+
+def sampleBadSeedsOrigin : SeedLedger where
+  entries :=
+    [ ⟨101, .exploratory, ""⟩
+    , ⟨202, .blindHoldout, "hold-01"⟩ ]
+  retiredHoldoutSeeds := [999]
+
+def sampleBadSeedsRetired : SeedLedger where
+  entries :=
+    [ ⟨101, .exploratory, "exp-01"⟩
+    , ⟨202, .blindHoldout, "hold-01"⟩ ]
+  retiredHoldoutSeeds := [101]
+
+def sampleBadSeedsTwoDefects : SeedLedger where
+  entries :=
+    [ ⟨101, .exploratory, ""⟩
+    , ⟨101, .blindHoldout, "hold-01"⟩ ]
+  retiredHoldoutSeeds := [101]
+
+theorem sampleValidSeeds_valid : ValidSeedLedger sampleValidSeeds := by
+  refine ⟨by decide, ?_, by decide, ?_⟩
+  · intro e he
+    simp only [sampleValidSeeds, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · exact ⟨'e', by decide, by decide⟩
+    · exact ⟨'h', by decide, by decide⟩
+  · intro e he
+    simp only [sampleValidSeeds, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl <;> decide
+
+theorem sampleBadSeedsOrigin_refusal :
+    SeedRefusal sampleBadSeedsOrigin (.blankSeedOrigin 101) :=
+  .blankSeedOrigin (e := ⟨101, .exploratory, ""⟩) (by decide) (by rintro ⟨c, hc, _⟩; simp at hc)
+
+theorem sampleBadSeedsRetired_refusal :
+    SeedRefusal sampleBadSeedsRetired (.retiredHoldoutReuse 101) :=
+  .retiredHoldoutReuse (e := ⟨101, .exploratory, "exp-01"⟩) (by decide) (by decide)
+
+theorem sampleBadSeedsTwoDefects_collision :
+    SeedRefusal sampleBadSeedsTwoDefects (.crossNamespaceCollision 101) :=
+  .crossNamespaceCollision (i := 0) (j := 1) (by decide) (by decide) (by decide) (by decide) (by decide)
+
+theorem sampleBadSeedsTwoDefects_retired :
+    SeedRefusal sampleBadSeedsTwoDefects (.retiredHoldoutReuse 101) :=
+  .retiredHoldoutReuse (e := ⟨101, .exploratory, ""⟩) (by decide) (by decide)
+
+theorem exists_seedRefusal_of_not_valid (ledger : SeedLedger) (h : ¬ ValidSeedLedger ledger) :
+    ∃ err, SeedRefusal ledger err :=
+  (validSeedLedger_total ledger).resolve_left h
+
+noncomputable def validateSeedsModelWith (err : SeedError)
+    (_herr : SeedRefusal sampleBadSeedsTwoDefects err) : ValidateSeedsFn :=
+  open Classical in
+  fun ledger =>
+    if ledger = sampleBadSeedsTwoDefects then
+      .refused err []
+    else if h : ValidSeedLedger ledger then
+      .admitted
+    else
+      .refused (Classical.choose (exists_seedRefusal_of_not_valid ledger h)) []
+
+noncomputable def validateSeedsModel : ValidateSeedsFn :=
+  validateSeedsModelWith (.crossNamespaceCollision 101) sampleBadSeedsTwoDefects_collision
+
+theorem validateSeedsModelWith_meets (err : SeedError)
+    (herr : SeedRefusal sampleBadSeedsTwoDefects err) :
+    validateSeedsRecord.Meets (validateSeedsModelWith err herr) := by
+  refine ⟨(fun _ h => nomatch h), fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro ledger
+    dsimp [validateSeedsModelWith]
+    split
+    · next heq =>
+      subst heq
+      exact ⟨(fun h => by cases h), (fun hv => absurd hv (fun h => validSeedLedger_and_refusal_disjoint h herr))⟩
+    · split
+      · next hv => exact ⟨fun _ => hv, fun _ => rfl⟩
+      · next hnv => exact ⟨(fun h => by cases h), (fun hv => absurd hv hnv)⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro ledger primary extras hres
+    dsimp [validateSeedsModelWith] at hres
+    split at hres
+    · next heq =>
+      cases hres
+      subst heq
+      exact ⟨herr, fun _ h => nomatch h⟩
+    · split at hres
+      · cases hres
+      · next hnv =>
+        cases hres
+        exact ⟨Classical.choose_spec (exists_seedRefusal_of_not_valid ledger hnv), fun _ h => nomatch h⟩
+  exact nomatch hp
+
+theorem validateSeedsModel_meets : validateSeedsRecord.Meets validateSeedsModel :=
+  validateSeedsModelWith_meets (.crossNamespaceCollision 101) sampleBadSeedsTwoDefects_collision
+
+theorem validateSeeds_o2 : O2 validateSeedsRecord := by
+  refine (o2_correct _).mpr ⟨⟨validateSeedsModel, (fun _ h => nomatch h)⟩, fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨sampleValidSeeds, sampleValidSeeds_valid⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨(sampleBadSeedsOrigin, .blankSeedOrigin 101), sampleBadSeedsOrigin_refusal⟩
+  exact nomatch hp
+
+theorem validateSeeds_o2Run : O2Run validateSeedsRecord :=
+  o2Run_of_meets validateSeedsModel_meets
+
+theorem validateSeeds_o3 : O3 validateSeedsRecord := by
+  refine (o3_correct _).mpr fun c hc => ?_
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .admitted, fun h => ?_⟩
+    exact validSeedLedger_and_refusal_disjoint ((h sampleBadSeedsOrigin).mp rfl) sampleBadSeedsOrigin_refusal
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .refused .emptySeedLedger [], fun h => ?_⟩
+    exact validSeedLedger_and_refusal_disjoint sampleValidSeeds_valid
+      (h sampleValidSeeds .emptySeedLedger [] rfl).1
+  exact nomatch hc
+
+theorem validateSeeds_o4 : O4 validateSeedsRecord := o4_function _ rfl
+
+def ValidateSeedsFreedom : Freedom ValidateSeedsFn :=
+  .rel fun f g => ∀ ledger, f ledger = .admitted ↔ g ledger = .admitted
+
+theorem validateSeeds_o5 : O5 validateSeedsRecord ValidateSeedsFreedom := by
+  refine ⟨fun f g hf hg ledger => ?_, trivial⟩
+  exact (hf.2 _ List.mem_cons_self ledger).trans (hg.2 _ List.mem_cons_self ledger).symm
+
+theorem validateSeeds_not_o5_eq : ¬ O5 validateSeedsRecord .eq := by
+  refine not_o5_eq validateSeedsModel_meets
+    (validateSeedsModelWith_meets (.retiredHoldoutReuse 101) sampleBadSeedsTwoDefects_retired)
+    fun heq => ?_
+  have hdiff := congrFun heq sampleBadSeedsTwoDefects
+  simp [validateSeedsModel, validateSeedsModelWith] at hdiff
+
+theorem validateSeeds_const_fails (c : CheckVerdict SeedError) :
+    ¬ validateSeedsRecord.Meets (fun _ => c) := by
+  intro hm
+  cases c with
+  | admitted =>
+    exact validSeedLedger_and_refusal_disjoint
+      ((hm.2 _ List.mem_cons_self sampleBadSeedsOrigin).mp rfl)
+      sampleBadSeedsOrigin_refusal
+  | refused _ _ =>
+    cases ((hm.2 _ List.mem_cons_self sampleValidSeeds).mpr sampleValidSeeds_valid)
+
+theorem validateSeeds_verdicts :
+    Verdicts validateSeedsRecord (List.replicate (degenerate ValidateSeedsFn).length false) := by
+  exact verdicts_all_false_fn (fun v => ⟨(HasCode.iso (α := CheckVerdict SeedError)).inv v, rfl⟩)
+    rfl validateSeedsRecord validateSeeds_const_fails
+
+def validateSeedsDecidesClause : Clause ValidateSeedsFn :=
+  ⟨"decides_valid_seeds", fun f => ∀ ledger, f ledger = .admitted ↔ ValidSeedLedger ledger⟩
+
+theorem validateSeeds_oPair_whole :
+    ∀ c ∈ validateSeedsRecord.props,
+      OPair (Pair.whole validateSeedsRecord c) validateSeedsRecord.Meets :=
+  fun c hc => (oPair_whole_iff _ _ _).mpr
+    ⟨validateSeedsModel, validateSeedsModel_meets, fun _ => validateSeedsModel_meets.2 c hc⟩
+
+def validateSeedsPerInputPair : Pair ValidateSeedsFn where
+  Input := SeedLedger
+  pre := fun _ => True
+  post := fun ledger f => f ledger = .admitted ↔ ValidSeedLedger ledger
+
+theorem validateSeeds_perInput_pairOf :
+    validateSeedsRecord.PairOf validateSeedsDecidesClause validateSeedsPerInputPair :=
+  ⟨List.mem_cons_self, fun f => by
+    simp [IntentRecord.Dom, validateSeedsRecord, Pair.Met, validateSeedsPerInputPair,
+      validateSeedsDecidesClause]⟩
+
+theorem validateSeeds_perInput_oPair :
+    OPair validateSeedsPerInputPair validateSeedsRecord.Meets :=
+  (oPair_correct _ _).mpr ⟨⟨sampleValidSeeds, trivial⟩, fun ledger _ =>
+    ⟨validateSeedsModel, validateSeedsModel_meets,
+      validateSeedsModel_meets.2 _ List.mem_cons_self ledger⟩⟩
+
+theorem seeds_eq_of_apply_eq (f : ValidateSeedsFn) (x y : SeedLedger)
+    (h : ((Covered.iso (W := ValidateSeedsFn)).to f).apply ((HasCode.iso (α := SeedLedger)).to x, ()) =
+         ((Covered.iso (W := ValidateSeedsFn)).to f).apply ((HasCode.iso (α := SeedLedger)).to y, ())) :
+    f x = f y := by
+  change (HasCode.iso (α := CheckVerdict SeedError)).to
+      (f ((HasCode.iso (α := SeedLedger)).inv ((HasCode.iso (α := SeedLedger)).to x))) =
+    (HasCode.iso (α := CheckVerdict SeedError)).to
+      (f ((HasCode.iso (α := SeedLedger)).inv ((HasCode.iso (α := SeedLedger)).to y))) at h
+  rw [Iso.inv_to, Iso.inv_to] at h
+  have hinv := congrArg (HasCode.iso (α := CheckVerdict SeedError)).inv h
+  rwa [Iso.inv_to, Iso.inv_to] at hinv
+
+theorem validateSeeds_whole_witnessVerdicts :
+    WitnessVerdicts (Pair.whole validateSeedsRecord validateSeedsDecidesClause)
+      (List.replicate (witnesses ValidateSeedsFn).length false) := by
+  refine witnessVerdicts_whole_all_false_fn rfl rfl
+    (fun v => ⟨(HasCode.iso (α := CheckVerdict SeedError)).inv v, rfl⟩) rfl
+    validateSeedsRecord rfl validateSeedsDecidesClause ?_ ?_
+  · intro b hb
+    cases b with
+    | admitted =>
+      exact validSeedLedger_and_refusal_disjoint ((hb sampleBadSeedsOrigin).mp rfl) sampleBadSeedsOrigin_refusal
+    | refused _ _ =>
+      cases ((hb sampleValidSeeds).mpr sampleValidSeeds_valid)
+  · intro k hk
+    have hsplit := declProd_clock_split (by decide) k ((Sig.mem_clocks_iff k).mp hk)
+      ((HasCode.iso (α := SeedLedger)).to sampleValidSeeds)
+      ((HasCode.iso (α := SeedLedger)).to sampleBadSeedsRetired)
+      ((HasCode.iso (α := SeedLedger)).to sampleBadSeedsOrigin) rfl rfl
+    rcases hsplit with hEq | hEq
+    · refine ⟨((HasCode.iso (α := SeedLedger)).to sampleValidSeeds, ()),
+        ((HasCode.iso (α := SeedLedger)).to sampleBadSeedsRetired, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := seeds_eq_of_apply_eq f sampleValidSeeds sampleBadSeedsRetired hsame
+      have h1 : f sampleValidSeeds = .admitted := (hf sampleValidSeeds).mpr sampleValidSeeds_valid
+      rw [hfeq] at h1
+      exact validSeedLedger_and_refusal_disjoint ((hf sampleBadSeedsRetired).mp h1) sampleBadSeedsRetired_refusal
+    · refine ⟨((HasCode.iso (α := SeedLedger)).to sampleValidSeeds, ()),
+        ((HasCode.iso (α := SeedLedger)).to sampleBadSeedsOrigin, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := seeds_eq_of_apply_eq f sampleValidSeeds sampleBadSeedsOrigin hsame
+      have h1 : f sampleValidSeeds = .admitted := (hf sampleValidSeeds).mpr sampleValidSeeds_valid
+      rw [hfeq] at h1
+      exact validSeedLedger_and_refusal_disjoint ((hf sampleBadSeedsOrigin).mp h1) sampleBadSeedsOrigin_refusal
+
+noncomputable def validateSeedsExtraTestAttack : ValidateSeedsFn :=
+  fun ledger =>
+    if ledger == sampleValidSeeds then .refused .emptySeedLedger []
+    else validateSeedsModel ledger
+
+theorem validateSeeds_extraTest_attack_fails :
+    ¬ validateSeedsRecord.Meets validateSeedsExtraTestAttack := by
+  intro hm
+  have hok := (hm.2 _ List.mem_cons_self sampleValidSeeds).mpr sampleValidSeeds_valid
+  simp [validateSeedsExtraTestAttack] at hok
+
+noncomputable def validateSeedsRefuseGoodAttack : ValidateSeedsFn :=
+  fun ledger =>
+    match validateSeedsModel ledger with
+    | .admitted => .refused .emptySeedLedger []
+    | .refused p es => .refused p es
+
+theorem validateSeeds_refuseGood_attack_fails :
+    ¬ validateSeedsRecord.Meets validateSeedsRefuseGoodAttack := by
+  intro hm
+  have hok : validateSeedsModel sampleValidSeeds = .admitted :=
+    (validateSeedsModel_meets.2 _ List.mem_cons_self sampleValidSeeds).mpr sampleValidSeeds_valid
+  have hbad := (hm.2 _ List.mem_cons_self sampleValidSeeds).mpr sampleValidSeeds_valid
+  simp [validateSeedsRefuseGoodAttack, hok] at hbad
+
+theorem validateSeeds_healthy_owed :
+    ∀ f ledger, validateSeedsRecord.Meets f → HealthySeedLedger ledger → f ledger = .admitted :=
+  fun _ ledger hf hh => (hf.2 _ List.mem_cons_self ledger).mpr ((validSeedLedger_iff_healthy ledger).mpr hh)
+
+theorem validateSeeds_positive_model :
+    ∃ f ledger, validateSeedsRecord.Meets f ∧ HealthySeedLedger ledger ∧ f ledger = .admitted :=
+  ⟨validateSeedsModel, sampleValidSeeds, validateSeedsModel_meets,
+    (validSeedLedger_iff_healthy _).mp sampleValidSeeds_valid,
+    validateSeeds_healthy_owed validateSeedsModel sampleValidSeeds validateSeedsModel_meets
+      ((validSeedLedger_iff_healthy _).mp sampleValidSeeds_valid)⟩
+
+theorem validateSeeds_negative_model :
+    ∃ (f : ValidateSeedsFn) (ledger : SeedLedger),
+      (∀ x, f x = .admitted → ValidSeedLedger x) ∧ HealthySeedLedger ledger ∧ f ledger ≠ .admitted :=
+  ⟨fun _ => .refused .emptySeedLedger [], sampleValidSeeds, (fun _ h => by cases h),
+    (validSeedLedger_iff_healthy _).mp sampleValidSeeds_valid, by decide⟩
+
+theorem validateSeeds_outside_healthy : ∃ ledger, ¬ HealthySeedLedger ledger :=
+  ⟨sampleBadSeedsOrigin, seedRefusal_classified _ _ sampleBadSeedsOrigin_refusal⟩
+
+theorem validateSeeds_reason_classified :
+    ∀ f ledger primary extras, validateSeedsRecord.Meets f →
+      f ledger = .refused primary extras →
+        SeedRefusal ledger primary ∧ ¬ HealthySeedLedger ledger := by
+  intro f ledger primary extras hf hres
+  have hpr := (hf.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) ledger primary extras hres).1
+  exact ⟨hpr, seedRefusal_classified ledger primary hpr⟩
+
+theorem validateSeeds_refuses_cross_namespace_collision :
+    ∀ f : ValidateSeedsFn, validateSeedsRecord.Meets f →
+      ∀ ledger i j (hi : i < ledger.entries.length) (hj : j < ledger.entries.length),
+        i ≠ j →
+        ledger.entries[i].seed = ledger.entries[j].seed →
+        ledger.entries[i].seedNamespace ≠ ledger.entries[j].seedNamespace →
+        f ledger ≠ .admitted := by
+  intro f hf ledger i j hi hj hne hseed hns hok
+  exact validSeedLedger_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self ledger).mp hok)
+    (.crossNamespaceCollision hi hj hne hseed hns)
+
+theorem validateSeeds_refuses_retired_holdout_reuse :
+    ∀ f : ValidateSeedsFn, validateSeedsRecord.Meets f →
+      ∀ ledger e, e ∈ ledger.entries → e.seed ∈ ledger.retiredHoldoutSeeds →
+        f ledger ≠ .admitted := by
+  intro f hf ledger e hmem hret hok
+  exact validSeedLedger_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self ledger).mp hok)
+    (.retiredHoldoutReuse hmem hret)
+
+end SeedsAdequacy
+
+section PriorArtAdequacy
+
+theorem validPriorArtAudit_iff_healthy (audit : PriorArtAudit) :
+    ValidPriorArtAudit audit ↔ HealthyPriorArtAudit audit := by
+  simp [ValidPriorArtAudit, HealthyPriorArtAudit, healthy_nonBlankText_iff,
+    healthy_sha256Digest_iff, healthy_readingRank_eq]
+
+theorem priorArt_unique_by_id {records : List PriorArtRecord}
+    (hnodup : (records.map (·.sourceId)).Nodup)
+    {r₁ r₂ : PriorArtRecord} (h₁ : r₁ ∈ records) (h₂ : r₂ ∈ records)
+    (hid : r₁.sourceId = r₂.sourceId) : r₁ = r₂ := by
+  induction records with
+  | nil => cases h₁
+  | cons a rest ih =>
+    rw [List.map_cons, List.nodup_cons] at hnodup
+    rcases List.mem_cons.mp h₁ with rfl | h₁' <;> rcases List.mem_cons.mp h₂ with rfl | h₂'
+    · rfl
+    · exfalso
+      exact hnodup.1 (List.mem_map.mpr ⟨r₂, h₂', hid.symm⟩)
+    · exfalso
+      exact hnodup.1 (List.mem_map.mpr ⟨r₁, h₁', hid⟩)
+    · exact ih hnodup.2 h₁' h₂'
+
+theorem priorArtRefusal_classified (audit : PriorArtAudit) (err : PriorArtError)
+    (h : PriorArtRefusal audit err) : ¬ HealthyPriorArtAudit audit := by
+  intro hh
+  have hv := (validPriorArtAudit_iff_healthy audit).mpr hh
+  obtain ⟨hsid, hnodup, hpin, hrv, hnonrv, hmono, hrefs, hzero⟩ := hv
+  cases h with
+  | blankSourceId hmem hnb => exact hnb (hsid _ hmem)
+  | duplicateSourceId hcnt => exact not_nodup_of_count_ge_two hcnt hnodup
+  | blankRevisionPin hmem hnb => exact hnb (hpin _ hmem)
+  | missingProvenance hmem hst hmiss =>
+    obtain ⟨⟨_, hsome, _⟩, ⟨_, hsp, _⟩⟩ := hrv _ hmem hst
+    rcases hmiss with h1 | h2
+    · rw [hsome] at h1; cases h1
+    · rw [hsp] at h2; cases h2
+  | invalidSha256 hmem hst hsome hbad =>
+    obtain ⟨⟨_, hsome', hok⟩, _⟩ := hrv _ hmem hst
+    rw [hsome] at hsome'
+    cases hsome'
+    exact hbad hok
+  | blankInspectedSpan hmem hst hsome hbad =>
+    obtain ⟨_, ⟨_, hsome', hok⟩⟩ := hrv _ hmem hst
+    rw [hsome] at hsome'
+    cases hsome'
+    exact hbad hok
+  | unexpectedProvenance hmem hst hun =>
+    obtain ⟨h1, h2⟩ := hnonrv _ hmem hst
+    rcases hun with h1' | h2'
+    · exact h1' h1
+    · exact h2' h2
+  | missingPreviousSource hprev hnotmem =>
+    obtain ⟨curr, hcurr, heq, _⟩ := hmono _ hprev
+    exact hnotmem (List.mem_map.mpr ⟨curr, hcurr, heq⟩)
+  | revisionPinChanged hprev hcurr heq hne =>
+    obtain ⟨curr', hcurr', heq', hpin', _⟩ := hmono _ hprev
+    have hsame := priorArt_unique_by_id hnodup hcurr hcurr' (heq.trans heq'.symm)
+    subst hsame
+    exact hne hpin'
+  | priorArtDowngrade hprev hcurr heq hlt =>
+    obtain ⟨curr', hcurr', heq', _, hrank, _⟩ := hmono _ hprev
+    have hsame := priorArt_unique_by_id hnodup hcurr hcurr' (heq.trans heq'.symm)
+    subst hsame
+    omega
+  | provenanceChanged hprev hcurr heq hst hchg =>
+    obtain ⟨curr', hcurr', heq', _, _, hprov⟩ := hmono _ hprev
+    have hsame := priorArt_unique_by_id hnodup hcurr hcurr' (heq.trans heq'.symm)
+    subst hsame
+    obtain ⟨hp1, hp2⟩ := hprov hst
+    rcases hchg with h1 | h2
+    · exact h1 hp1
+    · exact h2 hp2
+  | unknownPriorArtReference hmem hnotmem =>
+    exact hnotmem (hrefs _ hmem)
+  | unreadPredatingSource hreq hmem hpred hne =>
+    exact hne (hzero hreq _ hmem hpred)
+
+theorem validPriorArtAudit_and_refusal_disjoint {audit : PriorArtAudit} {err : PriorArtError}
+    (hv : ValidPriorArtAudit audit) (hr : PriorArtRefusal audit err) : False :=
+  priorArtRefusal_classified audit err hr ((validPriorArtAudit_iff_healthy audit).mp hv)
+
+theorem validPriorArtAudit_total (audit : PriorArtAudit) :
+    ValidPriorArtAudit audit ∨ ∃ err, PriorArtRefusal audit err := by
+  by_cases hsid : ∀ r ∈ audit.records, HasNonWhitespace r.sourceId
+  · by_cases hnodup : (audit.records.map (·.sourceId)).Nodup
+    · by_cases hpin : ∀ r ∈ audit.records, HasNonWhitespace r.revisionPin
+      · by_cases hrv : ∀ r ∈ audit.records, r.state = .readVerified →
+            (∃ h, r.provenanceSha256 = some h ∧ IsSha256Hex h) ∧
+            (∃ span, r.inspectedSpan = some span ∧ HasNonWhitespace span)
+        · by_cases hnonrv : ∀ r ∈ audit.records, r.state ≠ .readVerified →
+              r.provenanceSha256 = none ∧ r.inspectedSpan = none
+          · by_cases hmono : ∀ prev ∈ audit.previousRecords,
+                ∃ curr ∈ audit.records,
+                  curr.sourceId = prev.sourceId ∧
+                  curr.revisionPin = prev.revisionPin ∧
+                  priorArtRank prev.state ≤ priorArtRank curr.state ∧
+                  (prev.state = .readVerified →
+                    curr.provenanceSha256 = prev.provenanceSha256 ∧
+                    curr.inspectedSpan = prev.inspectedSpan)
+            · by_cases hrefs : ∀ refId ∈ audit.referencedSourceIds,
+                  refId ∈ audit.records.map (·.sourceId)
+              · by_cases hzero : audit.requiresZeroUnreadPredating = true →
+                    ∀ r ∈ audit.records, r.predatesClaim = true → r.state = .readVerified
+                · exact .inl ⟨hsid, hnodup, hpin, hrv, hnonrv, hmono, hrefs, hzero⟩
+                · obtain ⟨hreq, hrest⟩ := Classical.not_imp.mp hzero
+                  obtain ⟨r, hr⟩ := Classical.not_forall.mp hrest
+                  obtain ⟨hmem, hr2⟩ := Classical.not_imp.mp hr
+                  obtain ⟨hpred, hne⟩ := Classical.not_imp.mp hr2
+                  exact .inr ⟨_, .unreadPredatingSource hreq hmem hpred hne⟩
+              · obtain ⟨refId, hr⟩ := Classical.not_forall.mp hrefs
+                obtain ⟨hmem, hnot⟩ := Classical.not_imp.mp hr
+                exact .inr ⟨_, .unknownPriorArtReference hmem hnot⟩
+            · obtain ⟨prev, hp⟩ := Classical.not_forall.mp hmono
+              obtain ⟨hprev, hno⟩ := Classical.not_imp.mp hp
+              by_cases hex : prev.sourceId ∈ audit.records.map (·.sourceId)
+              · obtain ⟨curr, hcurr, heq⟩ := List.mem_map.mp hex
+                by_cases hpinEq : curr.revisionPin = prev.revisionPin
+                · by_cases hrank : priorArtRank prev.state ≤ priorArtRank curr.state
+                  · by_cases hprov : prev.state = .readVerified →
+                        curr.provenanceSha256 = prev.provenanceSha256 ∧
+                        curr.inspectedSpan = prev.inspectedSpan
+                    · exact absurd ⟨curr, hcurr, heq, hpinEq, hrank, hprov⟩ hno
+                    · obtain ⟨hst, hchg⟩ := Classical.not_imp.mp hprov
+                      exact .inr ⟨_, .provenanceChanged hprev hcurr heq hst
+                        (Classical.not_and_iff_not_or_not.mp hchg)⟩
+                  · exact .inr ⟨_, .priorArtDowngrade hprev hcurr heq (by omega)⟩
+                · exact .inr ⟨_, .revisionPinChanged hprev hcurr heq hpinEq⟩
+              · exact .inr ⟨_, .missingPreviousSource hprev hex⟩
+          · obtain ⟨r, hr⟩ := Classical.not_forall.mp hnonrv
+            obtain ⟨hmem, hr2⟩ := Classical.not_imp.mp hr
+            obtain ⟨hst, hbad⟩ := Classical.not_imp.mp hr2
+            exact .inr ⟨_, .unexpectedProvenance hmem hst
+              (Classical.not_and_iff_not_or_not.mp hbad)⟩
+        · obtain ⟨r, hr⟩ := Classical.not_forall.mp hrv
+          obtain ⟨hmem, hr2⟩ := Classical.not_imp.mp hr
+          obtain ⟨hst, hbad⟩ := Classical.not_imp.mp hr2
+          cases hsha : r.provenanceSha256 with
+          | none => exact .inr ⟨_, .missingProvenance hmem hst (.inl hsha)⟩
+          | some h =>
+            cases hsp : r.inspectedSpan with
+            | none => exact .inr ⟨_, .missingProvenance hmem hst (.inr hsp)⟩
+            | some sp =>
+              by_cases hhex : IsSha256Hex h
+              · by_cases hnb : HasNonWhitespace sp
+                · exact absurd ⟨⟨h, hsha, hhex⟩, ⟨sp, hsp, hnb⟩⟩ hbad
+                · exact .inr ⟨_, .blankInspectedSpan hmem hst hsp hnb⟩
+              · exact .inr ⟨_, .invalidSha256 hmem hst hsha hhex⟩
+      · obtain ⟨r, hr⟩ := Classical.not_forall.mp hpin
+        obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp hr
+        exact .inr ⟨_, .blankRevisionPin hmem hnb⟩
+    · obtain ⟨sid, hcnt⟩ := exists_count_ge_two_of_not_nodup hnodup
+      exact .inr ⟨_, .duplicateSourceId hcnt⟩
+  · obtain ⟨r, hr⟩ := Classical.not_forall.mp hsid
+    obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp hr
+    exact .inr ⟨_, .blankSourceId hmem hnb⟩
+
+def sampleSha256 : String :=
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+theorem sampleSha256_valid : IsSha256Hex sampleSha256 := by
+  refine ⟨by decide, fun c hc => ?_⟩
+  unfold sampleSha256 at hc
+  have hdec : (sampleSha256.toList.all fun ch =>
+      (('0' ≤ ch && ch ≤ '9') || ('a' ≤ ch && ch ≤ 'f'))) = true := by decide
+  have hall := List.all_eq_true.mp hdec c hc
+  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hall
+  exact hall
+
+def sampleReadVerifiedRecord : PriorArtRecord where
+  sourceId := "PC-02"
+  revisionPin := "arXiv:2401.00001v1"
+  state := .readVerified
+  provenanceSha256 := some sampleSha256
+  inspectedSpan := some "Section 3"
+  predatesClaim := true
+
+def samplePreviousAbstractRecord : PriorArtRecord where
+  sourceId := "PC-02"
+  revisionPin := "arXiv:2401.00001v1"
+  state := .abstractOnly
+  provenanceSha256 := none
+  inspectedSpan := none
+  predatesClaim := true
+
+def sampleValidPriorArt : PriorArtAudit where
+  records := [sampleReadVerifiedRecord]
+  previousRecords := [samplePreviousAbstractRecord]
+  referencedSourceIds := ["PC-02"]
+  requiresZeroUnreadPredating := true
+
+def sampleBadPriorArtRef : PriorArtAudit where
+  records := [sampleReadVerifiedRecord]
+  previousRecords := [samplePreviousAbstractRecord]
+  referencedSourceIds := ["PC-06"]
+  requiresZeroUnreadPredating := true
+
+def sampleBadPriorArtShaRecord : PriorArtRecord :=
+  { sampleReadVerifiedRecord with provenanceSha256 := some "short" }
+
+def sampleBadPriorArtSha : PriorArtAudit where
+  records := [sampleBadPriorArtShaRecord]
+  previousRecords := [samplePreviousAbstractRecord]
+  referencedSourceIds := ["PC-02"]
+  requiresZeroUnreadPredating := true
+
+def sampleBadPriorArtTwoDefects : PriorArtAudit where
+  records := [sampleBadPriorArtShaRecord]
+  previousRecords := [samplePreviousAbstractRecord]
+  referencedSourceIds := ["PC-06"]
+  requiresZeroUnreadPredating := true
+
+theorem sampleValidPriorArt_valid : ValidPriorArtAudit sampleValidPriorArt := by
+  refine ⟨?_, by decide, ?_, ?_, ?_, ?_, by decide, ?_⟩
+  · intro r hr
+    simp only [sampleValidPriorArt, List.mem_singleton] at hr
+    subst hr
+    exact ⟨'P', by decide, by decide⟩
+  · intro r hr
+    simp only [sampleValidPriorArt, List.mem_singleton] at hr
+    subst hr
+    exact ⟨'a', by decide, by decide⟩
+  · intro r hr _
+    simp only [sampleValidPriorArt, List.mem_singleton] at hr
+    subst hr
+    exact ⟨⟨sampleSha256, rfl, sampleSha256_valid⟩, ⟨"Section 3", rfl, ⟨'S', by decide, by decide⟩⟩⟩
+  · intro r hr hne
+    simp only [sampleValidPriorArt, List.mem_singleton] at hr
+    subst hr
+    exact absurd rfl hne
+  · intro prev hprev
+    simp only [sampleValidPriorArt, List.mem_singleton] at hprev
+    subst hprev
+    refine ⟨sampleReadVerifiedRecord, by decide, rfl, rfl, by decide, fun h => by cases h⟩
+  · intro _ r hr _
+    simp only [sampleValidPriorArt, List.mem_singleton] at hr
+    subst hr
+    rfl
+
+theorem sampleBadPriorArtRef_refusal :
+    PriorArtRefusal sampleBadPriorArtRef (.unknownPriorArtReference "PC-06") :=
+  .unknownPriorArtReference (by decide) (by decide)
+
+theorem sampleBadPriorArtSha_refusal :
+    PriorArtRefusal sampleBadPriorArtSha (.invalidSha256 "PC-02") :=
+  .invalidSha256 (r := sampleBadPriorArtShaRecord) (h := "short")
+    (by decide) rfl rfl (fun h => by have hl := h.1; revert hl; decide)
+
+theorem sampleBadPriorArtTwoDefects_ref :
+    PriorArtRefusal sampleBadPriorArtTwoDefects (.unknownPriorArtReference "PC-06") :=
+  .unknownPriorArtReference (by decide) (by decide)
+
+theorem sampleBadPriorArtTwoDefects_sha :
+    PriorArtRefusal sampleBadPriorArtTwoDefects (.invalidSha256 "PC-02") :=
+  .invalidSha256 (r := sampleBadPriorArtShaRecord) (h := "short")
+    (by decide) rfl rfl (fun h => by have hl := h.1; revert hl; decide)
+
+theorem exists_priorArtRefusal_of_not_valid (audit : PriorArtAudit) (h : ¬ ValidPriorArtAudit audit) :
+    ∃ err, PriorArtRefusal audit err :=
+  (validPriorArtAudit_total audit).resolve_left h
+
+noncomputable def validatePriorArtModelWith (err : PriorArtError)
+    (_herr : PriorArtRefusal sampleBadPriorArtTwoDefects err) : ValidatePriorArtFn :=
+  open Classical in
+  fun audit =>
+    if audit = sampleBadPriorArtTwoDefects then
+      .refused err []
+    else if h : ValidPriorArtAudit audit then
+      .admitted
+    else
+      .refused (Classical.choose (exists_priorArtRefusal_of_not_valid audit h)) []
+
+noncomputable def validatePriorArtModel : ValidatePriorArtFn :=
+  validatePriorArtModelWith (.unknownPriorArtReference "PC-06") sampleBadPriorArtTwoDefects_ref
+
+theorem validatePriorArtModelWith_meets (err : PriorArtError)
+    (herr : PriorArtRefusal sampleBadPriorArtTwoDefects err) :
+    validatePriorArtRecord.Meets (validatePriorArtModelWith err herr) := by
+  refine ⟨(fun _ h => nomatch h), fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro audit
+    dsimp [validatePriorArtModelWith]
+    split
+    · next heq =>
+      subst heq
+      exact ⟨(fun h => by cases h), (fun hv => absurd hv (fun h => validPriorArtAudit_and_refusal_disjoint h herr))⟩
+    · split
+      · next hv => exact ⟨fun _ => hv, fun _ => rfl⟩
+      · next hnv => exact ⟨(fun h => by cases h), (fun hv => absurd hv hnv)⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro audit primary extras hres
+    dsimp [validatePriorArtModelWith] at hres
+    split at hres
+    · next heq =>
+      cases hres
+      subst heq
+      exact ⟨herr, fun _ h => nomatch h⟩
+    · split at hres
+      · cases hres
+      · next hnv =>
+        cases hres
+        exact ⟨Classical.choose_spec (exists_priorArtRefusal_of_not_valid audit hnv), fun _ h => nomatch h⟩
+  exact nomatch hp
+
+theorem validatePriorArtModel_meets : validatePriorArtRecord.Meets validatePriorArtModel :=
+  validatePriorArtModelWith_meets (.unknownPriorArtReference "PC-06") sampleBadPriorArtTwoDefects_ref
+
+theorem validatePriorArt_o2 : O2 validatePriorArtRecord := by
+  refine (o2_correct _).mpr ⟨⟨validatePriorArtModel, (fun _ h => nomatch h)⟩, fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨sampleValidPriorArt, sampleValidPriorArt_valid⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨(sampleBadPriorArtRef, .unknownPriorArtReference "PC-06"), sampleBadPriorArtRef_refusal⟩
+  exact nomatch hp
+
+theorem validatePriorArt_o2Run : O2Run validatePriorArtRecord :=
+  o2Run_of_meets validatePriorArtModel_meets
+
+theorem validatePriorArt_o3 : O3 validatePriorArtRecord := by
+  refine (o3_correct _).mpr fun c hc => ?_
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .admitted, fun h => ?_⟩
+    exact validPriorArtAudit_and_refusal_disjoint
+      ((h sampleBadPriorArtRef).mp rfl) sampleBadPriorArtRef_refusal
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .refused .blankSourceId [], fun h => ?_⟩
+    exact validPriorArtAudit_and_refusal_disjoint sampleValidPriorArt_valid
+      (h sampleValidPriorArt .blankSourceId [] rfl).1
+  exact nomatch hc
+
+theorem validatePriorArt_o4 : O4 validatePriorArtRecord := o4_function _ rfl
+
+def ValidatePriorArtFreedom : Freedom ValidatePriorArtFn :=
+  .rel fun f g => ∀ audit, f audit = .admitted ↔ g audit = .admitted
+
+theorem validatePriorArt_o5 : O5 validatePriorArtRecord ValidatePriorArtFreedom := by
+  refine ⟨fun f g hf hg audit => ?_, trivial⟩
+  exact (hf.2 _ List.mem_cons_self audit).trans (hg.2 _ List.mem_cons_self audit).symm
+
+theorem validatePriorArt_not_o5_eq : ¬ O5 validatePriorArtRecord .eq := by
+  refine not_o5_eq validatePriorArtModel_meets
+    (validatePriorArtModelWith_meets (.invalidSha256 "PC-02") sampleBadPriorArtTwoDefects_sha)
+    fun heq => ?_
+  have hdiff := congrFun heq sampleBadPriorArtTwoDefects
+  simp [validatePriorArtModel, validatePriorArtModelWith] at hdiff
+
+theorem validatePriorArt_const_fails (c : CheckVerdict PriorArtError) :
+    ¬ validatePriorArtRecord.Meets (fun _ => c) := by
+  intro hm
+  cases c with
+  | admitted =>
+    exact validPriorArtAudit_and_refusal_disjoint
+      ((hm.2 _ List.mem_cons_self sampleBadPriorArtRef).mp rfl) sampleBadPriorArtRef_refusal
+  | refused _ _ =>
+    cases ((hm.2 _ List.mem_cons_self sampleValidPriorArt).mpr sampleValidPriorArt_valid)
+
+theorem validatePriorArt_verdicts :
+    Verdicts validatePriorArtRecord (List.replicate (degenerate ValidatePriorArtFn).length false) := by
+  exact verdicts_all_false_fn (fun v => ⟨(HasCode.iso (α := CheckVerdict PriorArtError)).inv v, rfl⟩)
+    rfl validatePriorArtRecord validatePriorArt_const_fails
+
+def validatePriorArtDecidesClause : Clause ValidatePriorArtFn :=
+  ⟨"decides_valid_prior_art", fun f => ∀ audit, f audit = .admitted ↔ ValidPriorArtAudit audit⟩
+
+theorem validatePriorArt_oPair_whole :
+    ∀ c ∈ validatePriorArtRecord.props,
+      OPair (Pair.whole validatePriorArtRecord c) validatePriorArtRecord.Meets :=
+  fun c hc => (oPair_whole_iff _ _ _).mpr
+    ⟨validatePriorArtModel, validatePriorArtModel_meets, fun _ => validatePriorArtModel_meets.2 c hc⟩
+
+def validatePriorArtPerInputPair : Pair ValidatePriorArtFn where
+  Input := PriorArtAudit
+  pre := fun _ => True
+  post := fun audit f => f audit = .admitted ↔ ValidPriorArtAudit audit
+
+theorem validatePriorArt_perInput_pairOf :
+    validatePriorArtRecord.PairOf validatePriorArtDecidesClause validatePriorArtPerInputPair :=
+  ⟨List.mem_cons_self, fun f => by
+    simp [IntentRecord.Dom, validatePriorArtRecord, Pair.Met, validatePriorArtPerInputPair,
+      validatePriorArtDecidesClause]⟩
+
+theorem validatePriorArt_perInput_oPair :
+    OPair validatePriorArtPerInputPair validatePriorArtRecord.Meets :=
+  (oPair_correct _ _).mpr ⟨⟨sampleValidPriorArt, trivial⟩, fun audit _ =>
+    ⟨validatePriorArtModel, validatePriorArtModel_meets,
+      validatePriorArtModel_meets.2 _ List.mem_cons_self audit⟩⟩
+
+theorem priorArt_eq_of_apply_eq (f : ValidatePriorArtFn) (x y : PriorArtAudit)
+    (h : ((Covered.iso (W := ValidatePriorArtFn)).to f).apply ((HasCode.iso (α := PriorArtAudit)).to x, ()) =
+         ((Covered.iso (W := ValidatePriorArtFn)).to f).apply ((HasCode.iso (α := PriorArtAudit)).to y, ())) :
+    f x = f y := by
+  change (HasCode.iso (α := CheckVerdict PriorArtError)).to
+      (f ((HasCode.iso (α := PriorArtAudit)).inv ((HasCode.iso (α := PriorArtAudit)).to x))) =
+    (HasCode.iso (α := CheckVerdict PriorArtError)).to
+      (f ((HasCode.iso (α := PriorArtAudit)).inv ((HasCode.iso (α := PriorArtAudit)).to y))) at h
+  rw [Iso.inv_to, Iso.inv_to] at h
+  have hinv := congrArg (HasCode.iso (α := CheckVerdict PriorArtError)).inv h
+  rwa [Iso.inv_to, Iso.inv_to] at hinv
+
+theorem validatePriorArt_whole_witnessVerdicts :
+    WitnessVerdicts (Pair.whole validatePriorArtRecord validatePriorArtDecidesClause)
+      (List.replicate (witnesses ValidatePriorArtFn).length false) := by
+  refine witnessVerdicts_whole_all_false_fn rfl rfl
+    (fun v => ⟨(HasCode.iso (α := CheckVerdict PriorArtError)).inv v, rfl⟩) rfl
+    validatePriorArtRecord rfl validatePriorArtDecidesClause ?_ ?_
+  · intro b hb
+    cases b with
+    | admitted =>
+      exact validPriorArtAudit_and_refusal_disjoint ((hb sampleBadPriorArtRef).mp rfl) sampleBadPriorArtRef_refusal
+    | refused _ _ =>
+      cases ((hb sampleValidPriorArt).mpr sampleValidPriorArt_valid)
+  · intro k hk
+    have hsplit := declProd_clock_split (by decide) k ((Sig.mem_clocks_iff k).mp hk)
+      ((HasCode.iso (α := PriorArtAudit)).to sampleValidPriorArt)
+      ((HasCode.iso (α := PriorArtAudit)).to sampleBadPriorArtRef)
+      ((HasCode.iso (α := PriorArtAudit)).to sampleBadPriorArtSha) rfl rfl
+    rcases hsplit with hEq | hEq
+    · refine ⟨((HasCode.iso (α := PriorArtAudit)).to sampleValidPriorArt, ()),
+        ((HasCode.iso (α := PriorArtAudit)).to sampleBadPriorArtRef, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := priorArt_eq_of_apply_eq f sampleValidPriorArt sampleBadPriorArtRef hsame
+      have h1 : f sampleValidPriorArt = .admitted := (hf sampleValidPriorArt).mpr sampleValidPriorArt_valid
+      rw [hfeq] at h1
+      exact validPriorArtAudit_and_refusal_disjoint ((hf sampleBadPriorArtRef).mp h1) sampleBadPriorArtRef_refusal
+    · refine ⟨((HasCode.iso (α := PriorArtAudit)).to sampleValidPriorArt, ()),
+        ((HasCode.iso (α := PriorArtAudit)).to sampleBadPriorArtSha, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := priorArt_eq_of_apply_eq f sampleValidPriorArt sampleBadPriorArtSha hsame
+      have h1 : f sampleValidPriorArt = .admitted := (hf sampleValidPriorArt).mpr sampleValidPriorArt_valid
+      rw [hfeq] at h1
+      exact validPriorArtAudit_and_refusal_disjoint ((hf sampleBadPriorArtSha).mp h1) sampleBadPriorArtSha_refusal
+
+noncomputable def validatePriorArtExtraTestAttack : ValidatePriorArtFn :=
+  fun audit =>
+    if audit == sampleValidPriorArt then .refused .blankSourceId []
+    else validatePriorArtModel audit
+
+theorem validatePriorArt_extraTest_attack_fails :
+    ¬ validatePriorArtRecord.Meets validatePriorArtExtraTestAttack := by
+  intro hm
+  have hok := (hm.2 _ List.mem_cons_self sampleValidPriorArt).mpr sampleValidPriorArt_valid
+  simp [validatePriorArtExtraTestAttack] at hok
+
+noncomputable def validatePriorArtRefuseGoodAttack : ValidatePriorArtFn :=
+  fun audit =>
+    match validatePriorArtModel audit with
+    | .admitted => .refused .blankSourceId []
+    | .refused p es => .refused p es
+
+theorem validatePriorArt_refuseGood_attack_fails :
+    ¬ validatePriorArtRecord.Meets validatePriorArtRefuseGoodAttack := by
+  intro hm
+  have hok : validatePriorArtModel sampleValidPriorArt = .admitted :=
+    (validatePriorArtModel_meets.2 _ List.mem_cons_self sampleValidPriorArt).mpr sampleValidPriorArt_valid
+  have hbad := (hm.2 _ List.mem_cons_self sampleValidPriorArt).mpr sampleValidPriorArt_valid
+  simp [validatePriorArtRefuseGoodAttack, hok] at hbad
+
+theorem validatePriorArt_healthy_owed :
+    ∀ f audit, validatePriorArtRecord.Meets f → HealthyPriorArtAudit audit → f audit = .admitted :=
+  fun _ audit hf hh => (hf.2 _ List.mem_cons_self audit).mpr ((validPriorArtAudit_iff_healthy audit).mpr hh)
+
+theorem validatePriorArt_positive_model :
+    ∃ f audit, validatePriorArtRecord.Meets f ∧ HealthyPriorArtAudit audit ∧ f audit = .admitted :=
+  ⟨validatePriorArtModel, sampleValidPriorArt, validatePriorArtModel_meets,
+    (validPriorArtAudit_iff_healthy _).mp sampleValidPriorArt_valid,
+    validatePriorArt_healthy_owed validatePriorArtModel sampleValidPriorArt validatePriorArtModel_meets
+      ((validPriorArtAudit_iff_healthy _).mp sampleValidPriorArt_valid)⟩
+
+theorem validatePriorArt_negative_model :
+    ∃ (f : ValidatePriorArtFn) (audit : PriorArtAudit),
+      (∀ x, f x = .admitted → ValidPriorArtAudit x) ∧ HealthyPriorArtAudit audit ∧ f audit ≠ .admitted :=
+  ⟨fun _ => .refused .blankSourceId [], sampleValidPriorArt, (fun _ h => by cases h),
+    (validPriorArtAudit_iff_healthy _).mp sampleValidPriorArt_valid, by decide⟩
+
+theorem validatePriorArt_outside_healthy : ∃ audit, ¬ HealthyPriorArtAudit audit :=
+  ⟨sampleBadPriorArtRef, priorArtRefusal_classified _ _ sampleBadPriorArtRef_refusal⟩
+
+theorem validatePriorArt_reason_classified :
+    ∀ f audit primary extras, validatePriorArtRecord.Meets f →
+      f audit = .refused primary extras →
+        PriorArtRefusal audit primary ∧ ¬ HealthyPriorArtAudit audit := by
+  intro f audit primary extras hf hres
+  have hpr := (hf.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) audit primary extras hres).1
+  exact ⟨hpr, priorArtRefusal_classified audit primary hpr⟩
+
+theorem validatePriorArt_refuses_downgrade :
+    ∀ f : ValidatePriorArtFn, validatePriorArtRecord.Meets f →
+      ∀ audit prev curr,
+        prev ∈ audit.previousRecords → curr ∈ audit.records →
+        curr.sourceId = prev.sourceId →
+        priorArtRank curr.state < priorArtRank prev.state →
+        f audit ≠ .admitted := by
+  intro f hf audit prev curr hprev hcurr heq hlt hok
+  exact validPriorArtAudit_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self audit).mp hok)
+    (.priorArtDowngrade hprev hcurr heq hlt)
+
+theorem validatePriorArt_refuses_unknown_reference :
+    ∀ f : ValidatePriorArtFn, validatePriorArtRecord.Meets f →
+      ∀ audit refId,
+        refId ∈ audit.referencedSourceIds →
+        refId ∉ audit.records.map (·.sourceId) →
+        f audit ≠ .admitted := by
+  intro f hf audit refId hmem hnot hok
+  exact validPriorArtAudit_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self audit).mp hok)
+    (.unknownPriorArtReference hmem hnot)
+
+theorem validatePriorArt_refuses_unread_predating :
+    ∀ f : ValidatePriorArtFn, validatePriorArtRecord.Meets f →
+      ∀ audit r,
+        audit.requiresZeroUnreadPredating = true →
+        r ∈ audit.records → r.predatesClaim = true → r.state ≠ .readVerified →
+        f audit ≠ .admitted := by
+  intro f hf audit r hreq hmem hpred hne hok
+  exact validPriorArtAudit_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self audit).mp hok)
+    (.unreadPredatingSource hreq hmem hpred hne)
+
+end PriorArtAdequacy
+
+section CampaignOutcomeAdequacy
+
+theorem validCampaignOutcome_iff_healthy (p : CampaignOutcomeProposal) :
+    ValidCampaignOutcome p ↔ HealthyCampaignOutcome p := by
+  simp only [ValidCampaignOutcome, HealthyCampaignOutcome, ValidDiscoveryConfirmation,
+    finalPacketReviews, healthy_nonBlankText_iff, healthy_isSelfTargetArda_iff,
+    healthy_minRefereesFor_eq, healthy_disallowedStatusFor_iff, healthy_supportingStatusFor_iff]
+  exact Iff.rfl
+
+theorem outcomeRefusal_classified (p : CampaignOutcomeProposal) (err : OutcomeError)
+    (h : OutcomeRefusal p err) : ¬ HealthyCampaignOutcome p := by
+  intro hh
+  have hv := (validCampaignOutcome_iff_healthy p).mpr hh
+  obtain ⟨htnb, htself, hact, hanb, haauth, hainv, hadisj, hfpnb, hrnb, hrasgn, hrnodup,
+    hrnoDisq, hracc, hrmin, hepne, hepforb, hepqual, hsib, hrepro, hdisc, hobs, hbase⟩ := hv
+  cases h with
+  | blankTargetProject hnb => exact hnb htnb
+  | targetSelfImprovement hs => exact htself hs
+  | campaignNotActive hne => exact hne hact
+  | blankActorId hmem hnb => exact hnb (hanb _ hmem)
+  | missingRequiredActorRole hrole hall =>
+    rcases hrole with rfl | rfl
+    · obtain ⟨a, ha, hra⟩ := haauth; exact hall a ha hra
+    · obtain ⟨a, ha, hri⟩ := hainv; exact hall a ha hri
+  | roleOverlap h1 h2 heq hne => exact hne (hadisj _ h1 _ h2 heq)
+  | blankFinalPacketId hnb => exact hnb hfpnb
+  | blankReviewField hmem hnb =>
+    obtain ⟨h1, h2⟩ := hrnb _ hmem
+    rcases hnb with h1' | h2'
+    · exact h1' h1
+    · exact h2' h2
+  | unassignedReferee hmem hnot => exact hnot (hrasgn _ hmem)
+  | duplicateRefereeOnPacket hcnt => exact not_nodup_of_count_ge_two hcnt hrnodup
+  | disqualifyingVerdictPresent hmem hdisq => exact hrnoDisq _ hmem hdisq
+  | unsettledRepairableDefect hmem hfp hrep =>
+    have hacc := hracc _ hmem hfp
+    rw [hrep] at hacc
+    cases hacc
+  | insufficientAcceptedReferees hlt => omega
+  | emptyEpistemicStatus he => exact hepne he
+  | invalidEpistemicStatus hmem hforb => exact hepforb _ hmem hforb
+  | missingQualifyingEpistemicStatus hall =>
+    obtain ⟨s, hs, hq⟩ := hepqual
+    exact hall s hs hq
+  | invalidNoveltyForOutcome hinv =>
+    rcases hinv with ⟨hd, hne⟩ | ⟨hb, hne⟩
+    · exact hne (hdisc hd).1
+    · exact hne (hbase hb).1
+  | missingFrozenHypothesis hd hf =>
+    have hfr := (hdisc hd).2.1
+    rw [hf] at hfr; cases hfr
+  | failedHoldoutForDiscovery hd hfail =>
+    exact (hdisc hd).2.2.2.2.1 hfail
+  | missingConfirmatoryVerification hd hnc =>
+    exact hnc (hdisc hd).2.2.2.2.2
+  | missingRivalSteelman hd hcomp hno =>
+    have hriv := (hdisc hd).2.2.2.1 hcomp
+    rw [hno] at hriv; cases hriv
+  | unreadPredatingSourcesRemain hd hpos =>
+    have hz := (hdisc hd).2.2.1
+    omega
+  | missingPriorArtGrounding hb hz =>
+    have hge := (hbase hb).2
+    omega
+  | missingCausalDiagnosis ho hno =>
+    have hy := hobs ho
+    rw [hno] at hy; cases hy
+  | missingSiblingCausalDiagnosis hpos => omega
+  | missingReproductionSpec hno => rw [hno] at hrepro; cases hrepro
+
+theorem validCampaignOutcome_and_refusal_disjoint {p : CampaignOutcomeProposal} {err : OutcomeError}
+    (hv : ValidCampaignOutcome p) (hr : OutcomeRefusal p err) : False :=
+  outcomeRefusal_classified p err hr ((validCampaignOutcome_iff_healthy p).mp hv)
+
+theorem validCampaignOutcome_total (p : CampaignOutcomeProposal) :
+    ValidCampaignOutcome p ∨ ∃ err, OutcomeRefusal p err := by
+  by_cases htnb : HasNonWhitespace p.governance.targetProject
+  · by_cases htself : IsArdaTarget p.governance.targetProject
+    · exact .inr ⟨_, .targetSelfImprovement htself⟩
+    by_cases hact : p.governance.campaignState = .active
+    · by_cases hanb : ∀ a ∈ p.governance.actors, HasNonWhitespace a.actorId
+      · by_cases haauth : ∃ a ∈ p.governance.actors, a.role = .authOrResolver
+        · by_cases hainv : ∃ a ∈ p.governance.actors, a.role = .investigator
+          · by_cases hadisj : ∀ a₁ ∈ p.governance.actors, ∀ a₂ ∈ p.governance.actors,
+                a₁.actorId = a₂.actorId → a₁.role = a₂.role
+            · by_cases hfpnb : HasNonWhitespace p.governance.finalPacketId
+              · by_cases hrnb : ∀ r ∈ p.governance.reviews,
+                    HasNonWhitespace r.packetId ∧ HasNonWhitespace r.refereeId
+                · by_cases hrasgn : ∀ r ∈ p.governance.reviews,
+                      ⟨r.refereeId, .blindReferee⟩ ∈ p.governance.actors
+                  · by_cases hrnodup : (p.governance.reviews.map fun r => (r.packetId, r.refereeId)).Nodup
+                    · by_cases hrnoDisq : ∀ r ∈ p.governance.reviews,
+                          r.verdict ≠ .disqualifyingRejection
+                      · by_cases hracc : ∀ r ∈ p.governance.reviews,
+                            r.packetId = p.governance.finalPacketId → r.verdict = .accepted
+                        · by_cases hrmin : (finalPacketReviews p).length ≥
+                              requiredMinReferees p.claim.proposedOutcome
+                          · by_cases hepne : p.claim.epistemicStatuses ≠ []
+                            · by_cases hepforb : ∀ s ∈ p.claim.epistemicStatuses,
+                                  ¬ ForbiddenStatusFor p.claim.proposedOutcome s
+                              · by_cases hepqual : ∃ s ∈ p.claim.epistemicStatuses,
+                                    QualifyingStatusFor p.claim.proposedOutcome s
+                                · by_cases hsib : p.grounding.missingSiblingCausalDiagnosisCount = 0
+                                  · by_cases hrepro : p.claim.hasReproductionSpec = true
+                                    · cases hout : p.claim.proposedOutcome with
+                                      | verifiedDiscoveryCandidate =>
+                                        by_cases hnov : p.claim.noveltyClass = .structuralNovelty
+                                        · by_cases hfr : p.claim.hypothesisFrozen = true
+                                          · by_cases hunr : p.grounding.unreadPredatingPriorArtCount = 0
+                                            · by_cases hriv : p.confirmation.isComparative = true →
+                                                  p.confirmation.hasFairRivalSteelman = true
+                                              · by_cases hfail : p.confirmation.holdoutState ≠ .spentFailed
+                                                · by_cases hconf : ValidDiscoveryConfirmation p
+                                                  · exact .inl ⟨htnb, htself, hact, hanb, haauth, hainv, hadisj,
+                                                      hfpnb, hrnb, hrasgn, hrnodup, hrnoDisq, hracc, hrmin,
+                                                      hepne, hepforb, hepqual, hsib, hrepro,
+                                                      (fun _ => ⟨hnov, hfr, hunr, hriv, hfail, hconf⟩),
+                                                      (fun h => by rw [hout] at h; cases h),
+                                                      (fun h => by rw [hout] at h; cases h)⟩
+                                                  · exact .inr ⟨_, .missingConfirmatoryVerification hout hconf⟩
+                                                · exact .inr ⟨_, .failedHoldoutForDiscovery hout (Classical.not_not.mp hfail)⟩
+                                              · obtain ⟨hcomp, hnf⟩ := Classical.not_imp.mp hriv
+                                                exact .inr ⟨_, .missingRivalSteelman hout hcomp (Bool.eq_false_iff.mpr hnf)⟩
+                                            · exact .inr ⟨_, .unreadPredatingSourcesRemain hout (by omega)⟩
+                                          · exact .inr ⟨_, .missingFrozenHypothesis hout (Bool.eq_false_iff.mpr hfr)⟩
+                                        · exact .inr ⟨_, .invalidNoveltyForOutcome (.inl ⟨hout, hnov⟩)⟩
+                                      | provedObstructionOrNegativeLesson =>
+                                        by_cases hdiag : p.grounding.hasVerbatimCausalDiagnosis = true
+                                        · exact .inl ⟨htnb, htself, hact, hanb, haauth, hainv, hadisj,
+                                            hfpnb, hrnb, hrasgn, hrnodup, hrnoDisq, hracc, hrmin,
+                                            hepne, hepforb, hepqual, hsib, hrepro,
+                                            (fun h => by rw [hout] at h; cases h),
+                                            (fun _ => hdiag),
+                                            (fun h => by rw [hout] at h; cases h)⟩
+                                        · exact .inr ⟨_, .missingCausalDiagnosis hout (Bool.eq_false_iff.mpr hdiag)⟩
+                                      | verifiedPriorArtBaseline =>
+                                        by_cases hnov : p.claim.noveltyClass = .priorArtAdaptation
+                                        · by_cases hrv : p.grounding.readVerifiedPriorArtCount ≥ 1
+                                          · exact .inl ⟨htnb, htself, hact, hanb, haauth, hainv, hadisj,
+                                              hfpnb, hrnb, hrasgn, hrnodup, hrnoDisq, hracc, hrmin,
+                                              hepne, hepforb, hepqual, hsib, hrepro,
+                                              (fun h => by rw [hout] at h; cases h),
+                                              (fun h => by rw [hout] at h; cases h),
+                                              (fun _ => ⟨hnov, hrv⟩)⟩
+                                          · exact .inr ⟨_, .missingPriorArtGrounding hout (by omega)⟩
+                                        · exact .inr ⟨_, .invalidNoveltyForOutcome (.inr ⟨hout, hnov⟩)⟩
+                                    · exact .inr ⟨_, .missingReproductionSpec (Bool.eq_false_iff.mpr hrepro)⟩
+                                  · exact .inr ⟨_, .missingSiblingCausalDiagnosis (by omega)⟩
+                                · exact .inr ⟨_, .missingQualifyingEpistemicStatus (fun s hs hq => hepqual ⟨s, hs, hq⟩)⟩
+                              · obtain ⟨s, hs⟩ := Classical.not_forall.mp hepforb
+                                obtain ⟨hmem, hf⟩ := Classical.not_imp.mp hs
+                                exact .inr ⟨_, .invalidEpistemicStatus hmem (Classical.not_not.mp hf)⟩
+                            · exact .inr ⟨_, .emptyEpistemicStatus (Classical.not_not.mp hepne)⟩
+                          · exact .inr ⟨_, .insufficientAcceptedReferees (by omega)⟩
+                        · obtain ⟨r, hr⟩ := Classical.not_forall.mp hracc
+                          obtain ⟨hmem, hr2⟩ := Classical.not_imp.mp hr
+                          obtain ⟨hfp, hne⟩ := Classical.not_imp.mp hr2
+                          cases hv : r.verdict with
+                          | accepted => exact absurd hv hne
+                          | repairableDefect => exact .inr ⟨_, .unsettledRepairableDefect hmem hfp hv⟩
+                          | disqualifyingRejection => exact .inr ⟨_, .disqualifyingVerdictPresent hmem hv⟩
+                      · obtain ⟨r, hr⟩ := Classical.not_forall.mp hrnoDisq
+                        obtain ⟨hmem, hd⟩ := Classical.not_imp.mp hr
+                        exact .inr ⟨_, .disqualifyingVerdictPresent hmem (Classical.not_not.mp hd)⟩
+                    · obtain ⟨⟨pkt, refId⟩, hcnt⟩ := exists_count_ge_two_of_not_nodup hrnodup
+                      exact .inr ⟨_, .duplicateRefereeOnPacket hcnt⟩
+                  · obtain ⟨r, hr⟩ := Classical.not_forall.mp hrasgn
+                    obtain ⟨hmem, hnot⟩ := Classical.not_imp.mp hr
+                    exact .inr ⟨_, .unassignedReferee hmem hnot⟩
+                · obtain ⟨r, hr⟩ := Classical.not_forall.mp hrnb
+                  obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp hr
+                  exact .inr ⟨_, .blankReviewField hmem (Classical.not_and_iff_not_or_not.mp hnb)⟩
+              · exact .inr ⟨_, .blankFinalPacketId hfpnb⟩
+            · obtain ⟨a₁, h1⟩ := Classical.not_forall.mp hadisj
+              obtain ⟨hm1, h2⟩ := Classical.not_imp.mp h1
+              obtain ⟨a₂, h3⟩ := Classical.not_forall.mp h2
+              obtain ⟨hm2, h4⟩ := Classical.not_imp.mp h3
+              obtain ⟨heq, hne⟩ := Classical.not_imp.mp h4
+              exact .inr ⟨_, .roleOverlap hm1 hm2 heq hne⟩
+          · exact .inr ⟨_, .missingRequiredActorRole (.inr rfl) (fun a ha hri => hainv ⟨a, ha, hri⟩)⟩
+        · exact .inr ⟨_, .missingRequiredActorRole (.inl rfl) (fun a ha hra => haauth ⟨a, ha, hra⟩)⟩
+      · obtain ⟨a, ha⟩ := Classical.not_forall.mp hanb
+        obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp ha
+        exact .inr ⟨_, .blankActorId hmem hnb⟩
+    · exact .inr ⟨_, .campaignNotActive hact⟩
+  · exact .inr ⟨_, .blankTargetProject htnb⟩
+
+def sampleValidDiscovery : CampaignOutcomeProposal where
+  governance :=
+    { targetProject := "rbeauchamp/acorn"
+      campaignState := .active
+      actors :=
+        [ ⟨"owner-1", .authOrResolver⟩
+        , ⟨"inv-1", .investigator⟩
+        , ⟨"ref-1", .blindReferee⟩
+        , ⟨"ref-2", .blindReferee⟩ ]
+      finalPacketId := "pkt-02"
+      reviews :=
+        [ ⟨"pkt-01", "ref-1", .repairableDefect⟩
+        , ⟨"pkt-02", "ref-1", .accepted⟩
+        , ⟨"pkt-02", "ref-2", .accepted⟩ ] }
+  claim :=
+    { proposedOutcome := .verifiedDiscoveryCandidate
+      noveltyClass := .structuralNovelty
+      hypothesisFrozen := true
+      epistemicStatuses := [.constructed, .machineChecked]
+      hasReproductionSpec := true }
+  confirmation :=
+    { confirmationMode := .deductiveProof
+      holdoutState := .untouched
+      hasIndependentMachineCheckedProof := true
+      isComparative := true
+      hasFairRivalSteelman := true }
+  grounding :=
+    { unreadPredatingPriorArtCount := 0
+      readVerifiedPriorArtCount := 2
+      hasVerbatimCausalDiagnosis := false
+      missingSiblingCausalDiagnosisCount := 0 }
+
+def sampleValidObstruction : CampaignOutcomeProposal where
+  governance :=
+    { targetProject := "rbeauchamp/acorn"
+      campaignState := .active
+      actors :=
+        [ ⟨"owner-1", .authOrResolver⟩
+        , ⟨"inv-1", .investigator⟩
+        , ⟨"ref-1", .blindReferee⟩ ]
+      finalPacketId := "pkt-01"
+      reviews := [⟨"pkt-01", "ref-1", .accepted⟩] }
+  claim :=
+    { proposedOutcome := .provedObstructionOrNegativeLesson
+      noveltyClass := .structuralNovelty
+      hypothesisFrozen := false
+      epistemicStatuses := [.assumed, .machineChecked]
+      hasReproductionSpec := true }
+  confirmation :=
+    { confirmationMode := .deductiveProof
+      holdoutState := .untouched
+      hasIndependentMachineCheckedProof := true
+      isComparative := false
+      hasFairRivalSteelman := false }
+  grounding :=
+    { unreadPredatingPriorArtCount := 0
+      readVerifiedPriorArtCount := 1
+      hasVerbatimCausalDiagnosis := true
+      missingSiblingCausalDiagnosisCount := 0 }
+
+def sampleValidBaseline : CampaignOutcomeProposal where
+  governance :=
+    { targetProject := "ext-compiler-opt"
+      campaignState := .active
+      actors :=
+        [ ⟨"owner-2", .authOrResolver⟩
+        , ⟨"inv-2", .investigator⟩
+        , ⟨"ref-3", .blindReferee⟩ ]
+      finalPacketId := "pkt-01"
+      reviews := [⟨"pkt-01", "ref-3", .accepted⟩] }
+  claim :=
+    { proposedOutcome := .verifiedPriorArtBaseline
+      noveltyClass := .priorArtAdaptation
+      hypothesisFrozen := false
+      epistemicStatuses := [.constructed, .observed]
+      hasReproductionSpec := true }
+  confirmation :=
+    { confirmationMode := .empiricalHoldout
+      holdoutState := .untouched
+      hasIndependentMachineCheckedProof := false
+      isComparative := false
+      hasFairRivalSteelman := false }
+  grounding :=
+    { unreadPredatingPriorArtCount := 0
+      readVerifiedPriorArtCount := 1
+      hasVerbatimCausalDiagnosis := false
+      missingSiblingCausalDiagnosisCount := 0 }
+
+def sampleBadOutcomeSelfTarget : CampaignOutcomeProposal :=
+  { sampleValidDiscovery with
+    governance := { sampleValidDiscovery.governance with targetProject := "arda" } }
+
+def sampleBadOutcomeNoRepro : CampaignOutcomeProposal :=
+  { sampleValidDiscovery with
+    claim := { sampleValidDiscovery.claim with hasReproductionSpec := false } }
+
+def sampleBadOutcomeTwoDefects : CampaignOutcomeProposal :=
+  { sampleValidDiscovery with
+    governance := { sampleValidDiscovery.governance with targetProject := "arda" }
+    claim := { sampleValidDiscovery.claim with hasReproductionSpec := false } }
+
+theorem sampleValidDiscovery_valid : ValidCampaignOutcome sampleValidDiscovery := by
+  refine ⟨⟨'r', by decide, by decide⟩, by unfold IsArdaTarget; decide, rfl, ?_, ?_, ?_, ?_,
+    ⟨'p', by decide, by decide⟩, ?_, ?_, by decide, ?_, ?_, by decide, by decide, ?_, ?_, rfl, rfl,
+    ?_, (fun h => by cases h), (fun h => by cases h)⟩
+  · intro a ha
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl <;> first
+      | exact ⟨'o', by decide, by decide⟩
+      | exact ⟨'i', by decide, by decide⟩
+      | exact ⟨'r', by decide, by decide⟩
+  · exact ⟨⟨"owner-1", .authOrResolver⟩, by decide, rfl⟩
+  · exact ⟨⟨"inv-1", .investigator⟩, by decide, rfl⟩
+  · intro a₁ h1 a₂ h2 heq
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at h1 h2
+    rcases h1 with rfl | rfl | rfl | rfl <;> rcases h2 with rfl | rfl | rfl | rfl <;>
+      first | rfl | (simp at heq)
+  · intro r hr
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl <;>
+      exact ⟨⟨'p', by decide, by decide⟩, ⟨'r', by decide, by decide⟩⟩
+  · intro r hr
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl <;> decide
+  · intro r hr
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl <;> decide
+  · intro r hr hfp
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl
+    · simp [sampleValidDiscovery] at hfp
+    · rfl
+    · rfl
+  · intro s hs
+    simp only [sampleValidDiscovery, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> simp [ForbiddenStatusFor, sampleValidDiscovery]
+  · exact ⟨.machineChecked, by decide, by simp [QualifyingStatusFor, sampleValidDiscovery]⟩
+  · intro _
+    exact ⟨rfl, rfl, rfl, (fun _ => rfl), by decide, ⟨rfl, by decide⟩⟩
+
+theorem sampleValidObstruction_valid : ValidCampaignOutcome sampleValidObstruction := by
+  refine ⟨⟨'r', by decide, by decide⟩, by unfold IsArdaTarget; decide, rfl, ?_, ?_, ?_, ?_,
+    ⟨'p', by decide, by decide⟩, ?_, ?_, by decide, ?_, ?_, by decide, by decide, ?_, ?_, rfl, rfl,
+    (fun h => by cases h), (fun _ => rfl), (fun h => by cases h)⟩
+  · intro a ha
+    simp only [sampleValidObstruction, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl <;> first
+      | exact ⟨'o', by decide, by decide⟩
+      | exact ⟨'i', by decide, by decide⟩
+      | exact ⟨'r', by decide, by decide⟩
+  · exact ⟨⟨"owner-1", .authOrResolver⟩, by decide, rfl⟩
+  · exact ⟨⟨"inv-1", .investigator⟩, by decide, rfl⟩
+  · intro a₁ h1 a₂ h2 heq
+    simp only [sampleValidObstruction, List.mem_cons, List.not_mem_nil, or_false] at h1 h2
+    rcases h1 with rfl | rfl | rfl <;> rcases h2 with rfl | rfl | rfl <;>
+      first | rfl | (simp at heq)
+  · intro r hr
+    simp only [sampleValidObstruction, List.mem_singleton] at hr
+    subst hr
+    exact ⟨⟨'p', by decide, by decide⟩, ⟨'r', by decide, by decide⟩⟩
+  · intro r hr
+    simp only [sampleValidObstruction, List.mem_singleton] at hr
+    subst hr; decide
+  · intro r hr
+    simp only [sampleValidObstruction, List.mem_singleton] at hr
+    subst hr; decide
+  · intro r hr _
+    simp only [sampleValidObstruction, List.mem_singleton] at hr
+    subst hr; rfl
+  · intro s hs
+    simp only [sampleValidObstruction, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> simp [ForbiddenStatusFor, sampleValidObstruction]
+  · exact ⟨.machineChecked, by decide, by simp [QualifyingStatusFor, sampleValidObstruction]⟩
+
+theorem sampleValidBaseline_valid : ValidCampaignOutcome sampleValidBaseline := by
+  refine ⟨⟨'e', by decide, by decide⟩, by unfold IsArdaTarget; decide, rfl, ?_, ?_, ?_, ?_,
+    ⟨'p', by decide, by decide⟩, ?_, ?_, by decide, ?_, ?_, by decide, by decide, ?_, ?_, rfl, rfl,
+    (fun h => by cases h), (fun h => by cases h), (fun _ => ⟨rfl, by decide⟩)⟩
+  · intro a ha
+    simp only [sampleValidBaseline, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl <;> first
+      | exact ⟨'o', by decide, by decide⟩
+      | exact ⟨'i', by decide, by decide⟩
+      | exact ⟨'r', by decide, by decide⟩
+  · exact ⟨⟨"owner-2", .authOrResolver⟩, by decide, rfl⟩
+  · exact ⟨⟨"inv-2", .investigator⟩, by decide, rfl⟩
+  · intro a₁ h1 a₂ h2 heq
+    simp only [sampleValidBaseline, List.mem_cons, List.not_mem_nil, or_false] at h1 h2
+    rcases h1 with rfl | rfl | rfl <;> rcases h2 with rfl | rfl | rfl <;>
+      first | rfl | (simp at heq)
+  · intro r hr
+    simp only [sampleValidBaseline, List.mem_singleton] at hr
+    subst hr
+    exact ⟨⟨'p', by decide, by decide⟩, ⟨'r', by decide, by decide⟩⟩
+  · intro r hr
+    simp only [sampleValidBaseline, List.mem_singleton] at hr
+    subst hr; decide
+  · intro r hr
+    simp only [sampleValidBaseline, List.mem_singleton] at hr
+    subst hr; decide
+  · intro r hr _
+    simp only [sampleValidBaseline, List.mem_singleton] at hr
+    subst hr; rfl
+  · intro s hs
+    simp only [sampleValidBaseline, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> simp [ForbiddenStatusFor, sampleValidBaseline]
+  · exact ⟨.observed, by decide, by simp [QualifyingStatusFor, sampleValidBaseline]⟩
+
+theorem sampleBadOutcomeSelfTarget_refusal :
+    OutcomeRefusal sampleBadOutcomeSelfTarget (.governance .targetSelfImprovement) :=
+  .targetSelfImprovement (by unfold IsArdaTarget; decide)
+
+theorem sampleBadOutcomeNoRepro_refusal :
+    OutcomeRefusal sampleBadOutcomeNoRepro (.claim .missingReproductionSpec) :=
+  .missingReproductionSpec rfl
+
+theorem sampleBadOutcomeTwoDefects_self :
+    OutcomeRefusal sampleBadOutcomeTwoDefects (.governance .targetSelfImprovement) :=
+  .targetSelfImprovement (by unfold IsArdaTarget; decide)
+
+theorem sampleBadOutcomeTwoDefects_repro :
+    OutcomeRefusal sampleBadOutcomeTwoDefects (.claim .missingReproductionSpec) :=
+  .missingReproductionSpec rfl
+
+theorem exists_outcomeRefusal_of_not_valid (p : CampaignOutcomeProposal)
+    (h : ¬ ValidCampaignOutcome p) : ∃ err, OutcomeRefusal p err :=
+  (validCampaignOutcome_total p).resolve_left h
+
+noncomputable def validateCampaignOutcomeModelWith (err : OutcomeError)
+    (_herr : OutcomeRefusal sampleBadOutcomeTwoDefects err) : ValidateCampaignOutcomeFn :=
+  open Classical in
+  fun p =>
+    if p = sampleBadOutcomeTwoDefects then
+      .refused err []
+    else if h : ValidCampaignOutcome p then
+      .admitted p.claim.proposedOutcome
+    else
+      .refused (Classical.choose (exists_outcomeRefusal_of_not_valid p h)) []
+
+noncomputable def validateCampaignOutcomeModel : ValidateCampaignOutcomeFn :=
+  validateCampaignOutcomeModelWith (.governance .targetSelfImprovement) sampleBadOutcomeTwoDefects_self
+
+theorem validateCampaignOutcomeModelWith_meets (err : OutcomeError)
+    (herr : OutcomeRefusal sampleBadOutcomeTwoDefects err) :
+    validateCampaignOutcomeRecord.Meets (validateCampaignOutcomeModelWith err herr) := by
+  refine ⟨(fun _ h => nomatch h), fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro prop out
+    dsimp [validateCampaignOutcomeModelWith]
+    split
+    · next heq =>
+      subst heq
+      exact ⟨(fun h => by cases h), (fun ⟨hv, _⟩ => absurd hv (fun h => validCampaignOutcome_and_refusal_disjoint h herr))⟩
+    · split
+      · next hv =>
+        constructor
+        · intro h; cases h; exact ⟨hv, rfl⟩
+        · rintro ⟨_, rfl⟩; rfl
+      · next hnv => exact ⟨(fun h => by cases h), (fun ⟨hv, _⟩ => absurd hv hnv)⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro prop primary extras hres
+    dsimp [validateCampaignOutcomeModelWith] at hres
+    split at hres
+    · next heq =>
+      cases hres
+      subst heq
+      exact ⟨herr, fun _ h => nomatch h⟩
+    · split at hres
+      · cases hres
+      · next hnv =>
+        cases hres
+        exact ⟨Classical.choose_spec (exists_outcomeRefusal_of_not_valid prop hnv), fun _ h => nomatch h⟩
+  exact nomatch hp
+
+theorem validateCampaignOutcomeModel_meets :
+    validateCampaignOutcomeRecord.Meets validateCampaignOutcomeModel :=
+  validateCampaignOutcomeModelWith_meets (.governance .targetSelfImprovement) sampleBadOutcomeTwoDefects_self
+
+theorem validateCampaignOutcome_o2 : O2 validateCampaignOutcomeRecord := by
+  refine (o2_correct _).mpr ⟨⟨validateCampaignOutcomeModel, (fun _ h => nomatch h)⟩, fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨sampleValidDiscovery, sampleValidDiscovery_valid⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨(sampleBadOutcomeSelfTarget, .governance .targetSelfImprovement), sampleBadOutcomeSelfTarget_refusal⟩
+  exact nomatch hp
+
+theorem validateCampaignOutcome_o2Run : O2Run validateCampaignOutcomeRecord :=
+  o2Run_of_meets validateCampaignOutcomeModel_meets
+
+theorem validateCampaignOutcome_o3 : O3 validateCampaignOutcomeRecord := by
+  refine (o3_correct _).mpr fun c hc => ?_
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .admitted .verifiedDiscoveryCandidate, fun h => ?_⟩
+    exact validCampaignOutcome_and_refusal_disjoint
+      ((h sampleBadOutcomeSelfTarget .verifiedDiscoveryCandidate).mp rfl).1
+      sampleBadOutcomeSelfTarget_refusal
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .refused (.governance .targetSelfImprovement) [], fun h => ?_⟩
+    exact validCampaignOutcome_and_refusal_disjoint sampleValidDiscovery_valid
+      (h sampleValidDiscovery (.governance .targetSelfImprovement) [] rfl).1
+  exact nomatch hc
+
+theorem validateCampaignOutcome_o4 : O4 validateCampaignOutcomeRecord := o4_function _ rfl
+
+def ValidateCampaignOutcomeFreedom : Freedom ValidateCampaignOutcomeFn :=
+  .rel fun f g => ∀ p out, f p = .admitted out ↔ g p = .admitted out
+
+theorem validateCampaignOutcome_o5 :
+    O5 validateCampaignOutcomeRecord ValidateCampaignOutcomeFreedom := by
+  refine ⟨fun f g hf hg p out => ?_, trivial⟩
+  exact (hf.2 _ List.mem_cons_self p out).trans (hg.2 _ List.mem_cons_self p out).symm
+
+theorem validateCampaignOutcome_not_o5_eq : ¬ O5 validateCampaignOutcomeRecord .eq := by
+  refine not_o5_eq validateCampaignOutcomeModel_meets
+    (validateCampaignOutcomeModelWith_meets (.claim .missingReproductionSpec) sampleBadOutcomeTwoDefects_repro)
+    fun heq => ?_
+  have hdiff := congrFun heq sampleBadOutcomeTwoDefects
+  simp [validateCampaignOutcomeModel, validateCampaignOutcomeModelWith] at hdiff
+
+theorem validateCampaignOutcome_const_fails (c : AdmissionResult OutcomeError OutcomeKind) :
+    ¬ validateCampaignOutcomeRecord.Meets (fun _ => c) := by
+  intro hm
+  cases c with
+  | admitted out =>
+    exact validCampaignOutcome_and_refusal_disjoint
+      ((hm.2 _ List.mem_cons_self sampleBadOutcomeSelfTarget out).mp rfl).1
+      sampleBadOutcomeSelfTarget_refusal
+  | refused _ _ =>
+    cases ((hm.2 _ List.mem_cons_self sampleValidDiscovery .verifiedDiscoveryCandidate).mpr
+      ⟨sampleValidDiscovery_valid, rfl⟩)
+
+theorem validateCampaignOutcome_verdicts :
+    Verdicts validateCampaignOutcomeRecord
+      (List.replicate (degenerate ValidateCampaignOutcomeFn).length false) := by
+  exact verdicts_all_false_fn
+    (fun v => ⟨(HasCode.iso (α := AdmissionResult OutcomeError OutcomeKind)).inv v, rfl⟩)
+    rfl validateCampaignOutcomeRecord validateCampaignOutcome_const_fails
+
+def validateCampaignOutcomeDecidesClause : Clause ValidateCampaignOutcomeFn :=
+  ⟨"decides_valid_outcome", fun f => ∀ p out,
+    f p = .admitted out ↔ ValidCampaignOutcome p ∧ out = p.claim.proposedOutcome⟩
+
+theorem validateCampaignOutcome_oPair_whole :
+    ∀ c ∈ validateCampaignOutcomeRecord.props,
+      OPair (Pair.whole validateCampaignOutcomeRecord c) validateCampaignOutcomeRecord.Meets :=
+  fun c hc => (oPair_whole_iff _ _ _).mpr
+    ⟨validateCampaignOutcomeModel, validateCampaignOutcomeModel_meets,
+      fun _ => validateCampaignOutcomeModel_meets.2 c hc⟩
+
+def validateCampaignOutcomePerInputPair : Pair ValidateCampaignOutcomeFn where
+  Input := CampaignOutcomeProposal
+  pre := fun _ => True
+  post := fun p f => ∀ out, f p = .admitted out ↔ ValidCampaignOutcome p ∧ out = p.claim.proposedOutcome
+
+theorem validateCampaignOutcome_perInput_pairOf :
+    validateCampaignOutcomeRecord.PairOf validateCampaignOutcomeDecidesClause
+      validateCampaignOutcomePerInputPair :=
+  ⟨List.mem_cons_self, fun f => by
+    simp [IntentRecord.Dom, validateCampaignOutcomeRecord, Pair.Met,
+      validateCampaignOutcomePerInputPair, validateCampaignOutcomeDecidesClause]⟩
+
+theorem validateCampaignOutcome_perInput_oPair :
+    OPair validateCampaignOutcomePerInputPair validateCampaignOutcomeRecord.Meets :=
+  (oPair_correct _ _).mpr ⟨⟨sampleValidDiscovery, trivial⟩, fun p _ =>
+    ⟨validateCampaignOutcomeModel, validateCampaignOutcomeModel_meets,
+      validateCampaignOutcomeModel_meets.2 _ List.mem_cons_self p⟩⟩
+
+theorem outcome_eq_of_apply_eq (f : ValidateCampaignOutcomeFn) (x y : CampaignOutcomeProposal)
+    (h : ((Covered.iso (W := ValidateCampaignOutcomeFn)).to f).apply ((HasCode.iso (α := CampaignOutcomeProposal)).to x, ()) =
+         ((Covered.iso (W := ValidateCampaignOutcomeFn)).to f).apply ((HasCode.iso (α := CampaignOutcomeProposal)).to y, ())) :
+    f x = f y := by
+  change (HasCode.iso (α := AdmissionResult OutcomeError OutcomeKind)).to
+      (f ((HasCode.iso (α := CampaignOutcomeProposal)).inv ((HasCode.iso (α := CampaignOutcomeProposal)).to x))) =
+    (HasCode.iso (α := AdmissionResult OutcomeError OutcomeKind)).to
+      (f ((HasCode.iso (α := CampaignOutcomeProposal)).inv ((HasCode.iso (α := CampaignOutcomeProposal)).to y))) at h
+  rw [Iso.inv_to, Iso.inv_to] at h
+  have hinv := congrArg (HasCode.iso (α := AdmissionResult OutcomeError OutcomeKind)).inv h
+  rwa [Iso.inv_to, Iso.inv_to] at hinv
+
+theorem validateCampaignOutcome_whole_witnessVerdicts :
+    WitnessVerdicts (Pair.whole validateCampaignOutcomeRecord validateCampaignOutcomeDecidesClause)
+      (List.replicate (witnesses ValidateCampaignOutcomeFn).length false) := by
+  refine witnessVerdicts_whole_all_false_fn rfl rfl
+    (fun v => ⟨(HasCode.iso (α := AdmissionResult OutcomeError OutcomeKind)).inv v, rfl⟩) rfl
+    validateCampaignOutcomeRecord rfl validateCampaignOutcomeDecidesClause ?_ ?_
+  · intro b hb
+    cases b with
+    | admitted out =>
+      exact validCampaignOutcome_and_refusal_disjoint
+        ((hb sampleBadOutcomeSelfTarget out).mp rfl).1 sampleBadOutcomeSelfTarget_refusal
+    | refused _ _ =>
+      cases ((hb sampleValidDiscovery .verifiedDiscoveryCandidate).mpr
+        ⟨sampleValidDiscovery_valid, rfl⟩)
+  · intro k hk
+    have hsplit := declProd_clock_split (by decide) k ((Sig.mem_clocks_iff k).mp hk)
+      ((HasCode.iso (α := CampaignOutcomeProposal)).to sampleValidDiscovery)
+      ((HasCode.iso (α := CampaignOutcomeProposal)).to sampleBadOutcomeNoRepro)
+      ((HasCode.iso (α := CampaignOutcomeProposal)).to sampleBadOutcomeSelfTarget) rfl rfl
+    rcases hsplit with hEq | hEq
+    · refine ⟨((HasCode.iso (α := CampaignOutcomeProposal)).to sampleValidDiscovery, ()),
+        ((HasCode.iso (α := CampaignOutcomeProposal)).to sampleBadOutcomeNoRepro, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := outcome_eq_of_apply_eq f sampleValidDiscovery sampleBadOutcomeNoRepro hsame
+      have h1 : f sampleValidDiscovery = .admitted .verifiedDiscoveryCandidate :=
+        (hf sampleValidDiscovery .verifiedDiscoveryCandidate).mpr ⟨sampleValidDiscovery_valid, rfl⟩
+      rw [hfeq] at h1
+      exact validCampaignOutcome_and_refusal_disjoint
+        ((hf sampleBadOutcomeNoRepro .verifiedDiscoveryCandidate).mp h1).1
+        sampleBadOutcomeNoRepro_refusal
+    · refine ⟨((HasCode.iso (α := CampaignOutcomeProposal)).to sampleValidDiscovery, ()),
+        ((HasCode.iso (α := CampaignOutcomeProposal)).to sampleBadOutcomeSelfTarget, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := outcome_eq_of_apply_eq f sampleValidDiscovery sampleBadOutcomeSelfTarget hsame
+      have h1 : f sampleValidDiscovery = .admitted .verifiedDiscoveryCandidate :=
+        (hf sampleValidDiscovery .verifiedDiscoveryCandidate).mpr ⟨sampleValidDiscovery_valid, rfl⟩
+      rw [hfeq] at h1
+      exact validCampaignOutcome_and_refusal_disjoint
+        ((hf sampleBadOutcomeSelfTarget .verifiedDiscoveryCandidate).mp h1).1
+        sampleBadOutcomeSelfTarget_refusal
+
+noncomputable def validateCampaignOutcomeExtraTestAttack : ValidateCampaignOutcomeFn :=
+  fun p =>
+    if p == sampleValidDiscovery then .refused (.governance .targetSelfImprovement) []
+    else validateCampaignOutcomeModel p
+
+theorem validateCampaignOutcome_extraTest_attack_fails :
+    ¬ validateCampaignOutcomeRecord.Meets validateCampaignOutcomeExtraTestAttack := by
+  intro hm
+  have hok := (hm.2 _ List.mem_cons_self sampleValidDiscovery .verifiedDiscoveryCandidate).mpr
+    ⟨sampleValidDiscovery_valid, rfl⟩
+  simp [validateCampaignOutcomeExtraTestAttack] at hok
+
+noncomputable def validateCampaignOutcomeRefuseGoodAttack : ValidateCampaignOutcomeFn :=
+  fun p =>
+    match validateCampaignOutcomeModel p with
+    | .admitted _ => .refused (.governance .targetSelfImprovement) []
+    | .refused pr es => .refused pr es
+
+theorem validateCampaignOutcome_refuseGood_attack_fails :
+    ¬ validateCampaignOutcomeRecord.Meets validateCampaignOutcomeRefuseGoodAttack := by
+  intro hm
+  have hok : validateCampaignOutcomeModel sampleValidDiscovery = .admitted .verifiedDiscoveryCandidate :=
+    (validateCampaignOutcomeModel_meets.2 _ List.mem_cons_self sampleValidDiscovery
+      .verifiedDiscoveryCandidate).mpr ⟨sampleValidDiscovery_valid, rfl⟩
+  have hbad := (hm.2 _ List.mem_cons_self sampleValidDiscovery .verifiedDiscoveryCandidate).mpr
+    ⟨sampleValidDiscovery_valid, rfl⟩
+  simp [validateCampaignOutcomeRefuseGoodAttack, hok] at hbad
+
+theorem validateCampaignOutcome_healthy_owed :
+    ∀ f p, validateCampaignOutcomeRecord.Meets f → HealthyCampaignOutcome p →
+      f p = .admitted p.claim.proposedOutcome :=
+  fun _ p hf hh =>
+    (hf.2 _ List.mem_cons_self p p.claim.proposedOutcome).mpr
+      ⟨(validCampaignOutcome_iff_healthy p).mpr hh, rfl⟩
+
+theorem validateCampaignOutcome_positive_model :
+    ∃ f p, validateCampaignOutcomeRecord.Meets f ∧ HealthyCampaignOutcome p ∧
+      f p = .admitted p.claim.proposedOutcome :=
+  ⟨validateCampaignOutcomeModel, sampleValidDiscovery, validateCampaignOutcomeModel_meets,
+    (validCampaignOutcome_iff_healthy _).mp sampleValidDiscovery_valid,
+    validateCampaignOutcome_healthy_owed validateCampaignOutcomeModel sampleValidDiscovery
+      validateCampaignOutcomeModel_meets ((validCampaignOutcome_iff_healthy _).mp sampleValidDiscovery_valid)⟩
+
+theorem validateCampaignOutcome_negative_model :
+    ∃ (f : ValidateCampaignOutcomeFn) (p : CampaignOutcomeProposal),
+      (∀ x out, f x = .admitted out → ValidCampaignOutcome x ∧ out = x.claim.proposedOutcome) ∧
+      HealthyCampaignOutcome p ∧ f p ≠ .admitted p.claim.proposedOutcome :=
+  ⟨fun _ => .refused (.governance .targetSelfImprovement) [], sampleValidDiscovery,
+    (fun _ _ h => by cases h),
+    (validCampaignOutcome_iff_healthy _).mp sampleValidDiscovery_valid, by decide⟩
+
+theorem validateCampaignOutcome_outside_healthy : ∃ p, ¬ HealthyCampaignOutcome p :=
+  ⟨sampleBadOutcomeSelfTarget, outcomeRefusal_classified _ _ sampleBadOutcomeSelfTarget_refusal⟩
+
+theorem validateCampaignOutcome_reason_classified :
+    ∀ f p primary extras, validateCampaignOutcomeRecord.Meets f →
+      f p = .refused primary extras →
+        OutcomeRefusal p primary ∧ ¬ HealthyCampaignOutcome p := by
+  intro f p primary extras hf hres
+  have hpr := (hf.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) p primary extras hres).1
+  exact ⟨hpr, outcomeRefusal_classified p primary hpr⟩
+
+theorem validateCampaignOutcome_disqualifying_preempts_handoff :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p r out, r ∈ p.governance.reviews → r.verdict = .disqualifyingRejection →
+        f p ≠ .admitted out := by
+  intro f hf p r out hmem hdisq hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.disqualifyingVerdictPresent hmem hdisq)
+
+theorem validateCampaignOutcome_discovery_requires_two_referees :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p out, p.claim.proposedOutcome = .verifiedDiscoveryCandidate →
+        (finalPacketReviews p).length < 2 →
+        f p ≠ .admitted out := by
+  intro f hf p out hd hlt hok
+  have hreq : (finalPacketReviews p).length < requiredMinReferees p.claim.proposedOutcome := by
+    simpa [hd, requiredMinReferees] using hlt
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.insufficientAcceptedReferees hreq)
+
+theorem validateCampaignOutcome_refuses_self_improvement :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p out, IsArdaTarget p.governance.targetProject → f p ≠ .admitted out := by
+  intro f hf p out hs hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.targetSelfImprovement hs)
+
+theorem validateCampaignOutcome_refuses_role_overlap :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p a₁ a₂ out, a₁ ∈ p.governance.actors → a₂ ∈ p.governance.actors →
+        a₁.actorId = a₂.actorId → a₁.role ≠ a₂.role →
+        f p ≠ .admitted out := by
+  intro f hf p a₁ a₂ out h1 h2 heq hne hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.roleOverlap h1 h2 heq hne)
+
+theorem validateCampaignOutcome_refuses_paused_or_halted :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p out, p.governance.campaignState ≠ .active → f p ≠ .admitted out := by
+  intro f hf p out hne hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.campaignNotActive hne)
+
+theorem validateCampaignOutcome_refuses_failed_holdout_discovery :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p out, p.claim.proposedOutcome = .verifiedDiscoveryCandidate →
+        p.confirmation.holdoutState = .spentFailed → f p ≠ .admitted out := by
+  intro f hf p out hd hfail hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.failedHoldoutForDiscovery hd hfail)
+
+theorem validateCampaignOutcome_refuses_non_structural_discovery :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p out, p.claim.proposedOutcome = .verifiedDiscoveryCandidate →
+        p.claim.noveltyClass ≠ .structuralNovelty → f p ≠ .admitted out := by
+  intro f hf p out hd hne hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.invalidNoveltyForOutcome (.inl ⟨hd, hne⟩))
+
+end CampaignOutcomeAdequacy
+
+section CleanRoomAdequacy
+
+theorem validCleanRoomManifest_iff_healthy (m : StagedManifest) :
+    ValidCleanRoomManifest m ↔ HealthyCleanRoomManifest m := by
+  simp only [ValidCleanRoomManifest, HealthyCleanRoomManifest, healthy_nonBlankText_iff,
+    healthy_containsTokenCI_iff, healthy_sumDurationsMs_eq,
+    Healthy.forbiddenLocalPathTokens, Records.localPathMarkers,
+    Healthy.forbiddenAnchoringTokens, Records.antiAnchoringMarkers]
+
+theorem cleanRoomRefusal_classified (m : StagedManifest) (err : CleanRoomError)
+    (h : CleanRoomRefusal m err) : ¬ HealthyCleanRoomManifest m := by
+  intro hh
+  have hv := (validCleanRoomManifest_iff_healthy m).mpr hh
+  obtain ⟨hne, henb, henodup, hsnb, hsnodup, hcov, hloc, hanch, hcap, hrnb, hrnodup, hsum, hbud⟩ := hv
+  cases h with
+  | emptyExpectedFrozenArtifacts he => exact hne he
+  | blankExpectedArtifactPath hmem hnb => exact hnb (henb _ hmem)
+  | blankStagedArtifactPath hmem hnb => exact hnb (hsnb _ hmem)
+  | duplicateExpectedArtifactPath hcnt => exact not_nodup_of_count_ge_two hcnt henodup
+  | duplicateStagedArtifactPath hcnt => exact not_nodup_of_count_ge_two hcnt hsnodup
+  | missingFrozenArtifact hmem hnot => exact hnot (hcov _ hmem)
+  | localPathLeak hmem hmk hhit =>
+    obtain ⟨h1, h2⟩ := hloc _ hmem _ hmk
+    rcases hhit with h1' | h2'
+    · exact h1 h1'
+    · exact h2 h2'
+  | embeddedAntiAnchoring hmem hmk hhit => exact hanch _ hmem _ hmk hhit
+  | zeroBudgetCap hz => omega
+  | blankComputeRunId hmem hnb => exact hnb (hrnb _ hmem)
+  | duplicateComputeRunId hcnt => exact not_nodup_of_count_ge_two hcnt hrnodup
+  | computeLedgerMismatch hne' => exact hne' hsum
+  | computeBudgetExceeded hgt => omega
+
+theorem validCleanRoomManifest_and_refusal_disjoint {m : StagedManifest} {err : CleanRoomError}
+    (hv : ValidCleanRoomManifest m) (hr : CleanRoomRefusal m err) : False :=
+  cleanRoomRefusal_classified m err hr ((validCleanRoomManifest_iff_healthy m).mp hv)
+
+theorem validCleanRoomManifest_total (m : StagedManifest) :
+    ValidCleanRoomManifest m ∨ ∃ err, CleanRoomRefusal m err := by
+  by_cases hne : m.expectedFrozenArtifacts = []
+  · exact .inr ⟨_, .emptyExpectedFrozenArtifacts hne⟩
+  by_cases henb : ∀ p ∈ m.expectedFrozenArtifacts, HasNonWhitespace p
+  · by_cases henodup : m.expectedFrozenArtifacts.Nodup
+    · by_cases hsnb : ∀ a ∈ m.stagedArtifacts, HasNonWhitespace a.path
+      · by_cases hsnodup : (m.stagedArtifacts.map (·.path)).Nodup
+        · by_cases hcov : ∀ p ∈ m.expectedFrozenArtifacts, p ∈ m.stagedArtifacts.map (·.path)
+          · by_cases hloc : ∀ a ∈ m.stagedArtifacts, ∀ mk ∈ localPathMarkers,
+                ¬ ContainsMarker mk a.path ∧ ¬ ContainsMarker mk a.content
+            · by_cases hanch : ∀ a ∈ m.stagedArtifacts, ∀ mk ∈ antiAnchoringMarkers,
+                  ¬ ContainsMarker mk a.content
+              · by_cases hcap : m.computeLedger.budgetCapMs > 0
+                · by_cases hrnb : ∀ e ∈ m.computeLedger.entries, HasNonWhitespace e.runId
+                  · by_cases hrnodup : (m.computeLedger.entries.map (·.runId)).Nodup
+                    · by_cases hsum : itemizedDurationMs m.computeLedger.entries = m.computeLedger.rawEvidenceTotalMs
+                      · by_cases hbud : m.computeLedger.rawEvidenceTotalMs ≤ m.computeLedger.budgetCapMs
+                        · exact .inl ⟨hne, henb, henodup, hsnb, hsnodup, hcov, hloc, hanch,
+                            hcap, hrnb, hrnodup, hsum, hbud⟩
+                        · exact .inr ⟨_, .computeBudgetExceeded (by omega)⟩
+                      · exact .inr ⟨_, .computeLedgerMismatch hsum⟩
+                    · obtain ⟨rid, hcnt⟩ := exists_count_ge_two_of_not_nodup hrnodup
+                      exact .inr ⟨_, .duplicateComputeRunId hcnt⟩
+                  · obtain ⟨e, he⟩ := Classical.not_forall.mp hrnb
+                    obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp he
+                    exact .inr ⟨_, .blankComputeRunId hmem hnb⟩
+                · exact .inr ⟨_, .zeroBudgetCap (by omega)⟩
+              · obtain ⟨a, ha⟩ := Classical.not_forall.mp hanch
+                obtain ⟨hmem, h2⟩ := Classical.not_imp.mp ha
+                obtain ⟨mk, h3⟩ := Classical.not_forall.mp h2
+                obtain ⟨hmk, hhit⟩ := Classical.not_imp.mp h3
+                exact .inr ⟨_, .embeddedAntiAnchoring hmem hmk (Classical.not_not.mp hhit)⟩
+            · obtain ⟨a, ha⟩ := Classical.not_forall.mp hloc
+              obtain ⟨hmem, h2⟩ := Classical.not_imp.mp ha
+              obtain ⟨mk, h3⟩ := Classical.not_forall.mp h2
+              obtain ⟨hmk, hhit⟩ := Classical.not_imp.mp h3
+              rcases Classical.not_and_iff_not_or_not.mp hhit with h1 | h2'
+              · exact .inr ⟨_, .localPathLeak hmem hmk (.inl (Classical.not_not.mp h1))⟩
+              · exact .inr ⟨_, .localPathLeak hmem hmk (.inr (Classical.not_not.mp h2'))⟩
+          · obtain ⟨p, hp⟩ := Classical.not_forall.mp hcov
+            obtain ⟨hmem, hnot⟩ := Classical.not_imp.mp hp
+            exact .inr ⟨_, .missingFrozenArtifact hmem hnot⟩
+        · obtain ⟨p, hcnt⟩ := exists_count_ge_two_of_not_nodup hsnodup
+          exact .inr ⟨_, .duplicateStagedArtifactPath hcnt⟩
+      · obtain ⟨a, ha⟩ := Classical.not_forall.mp hsnb
+        obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp ha
+        exact .inr ⟨_, .blankStagedArtifactPath hmem hnb⟩
+    · obtain ⟨p, hcnt⟩ := exists_count_ge_two_of_not_nodup henodup
+      exact .inr ⟨_, .duplicateExpectedArtifactPath hcnt⟩
+  · obtain ⟨p, hp⟩ := Classical.not_forall.mp henb
+    obtain ⟨hmem, hnb⟩ := Classical.not_imp.mp hp
+    exact .inr ⟨_, .blankExpectedArtifactPath hmem hnb⟩
+
+def sampleValidCleanRoom : StagedManifest where
+  expectedFrozenArtifacts := ["remit.md", "ledger.md"]
+  stagedArtifacts :=
+    [ ⟨"remit.md", "campaign remit"⟩
+    , ⟨"ledger.md", "primary evidence"⟩ ]
+  computeLedger :=
+    { entries := [⟨"run-01", 1200⟩, ⟨"run-02", 800⟩]
+      rawEvidenceTotalMs := 2000
+      budgetCapMs := 10000 }
+
+def sampleLeakedPathText : String :=
+  "/Users/" ++ "example/work"
+
+def sampleBadCleanRoomLocalPath : StagedManifest where
+  expectedFrozenArtifacts := ["remit.md", "ledger.md"]
+  stagedArtifacts :=
+    [ ⟨"remit.md", sampleLeakedPathText⟩
+    , ⟨"ledger.md", "primary evidence"⟩ ]
+  computeLedger := sampleValidCleanRoom.computeLedger
+
+def sampleBadCleanRoomLedgerGap : StagedManifest where
+  expectedFrozenArtifacts := ["remit.md", "ledger.md"]
+  stagedArtifacts := sampleValidCleanRoom.stagedArtifacts
+  computeLedger :=
+    { entries := [⟨"run-01", 1200⟩, ⟨"run-02", 800⟩]
+      rawEvidenceTotalMs := 2156
+      budgetCapMs := 10000 }
+
+def sampleBadCleanRoomTwoDefects : StagedManifest where
+  expectedFrozenArtifacts := ["remit.md", "ledger.md"]
+  stagedArtifacts :=
+    [ ⟨"remit.md", sampleLeakedPathText⟩
+    , ⟨"ledger.md", "primary evidence"⟩ ]
+  computeLedger :=
+    { entries := [⟨"run-01", 1200⟩, ⟨"run-02", 800⟩]
+      rawEvidenceTotalMs := 2156
+      budgetCapMs := 10000 }
+
+theorem not_containsMarker_of_bool {mk txt : String}
+    (h : isInfixBool (mk.toList.map Char.toLower) (txt.toList.map Char.toLower) = false) :
+    ¬ ContainsMarker mk txt := by
+  intro hc
+  have ht := (isInfixBool_eq_true_iff _ _).mpr hc
+  rw [h] at ht
+  cases ht
+
+theorem containsMarker_of_bool {mk txt : String}
+    (h : isInfixBool (mk.toList.map Char.toLower) (txt.toList.map Char.toLower) = true) :
+    ContainsMarker mk txt :=
+  (isInfixBool_eq_true_iff _ _).mp h
+
+theorem sampleValidCleanRoom_valid : ValidCleanRoomManifest sampleValidCleanRoom := by
+  refine ⟨by decide, ?_, by decide, ?_, by decide, ?_, ?_, ?_, by decide, ?_, by decide, by decide, by decide⟩
+  · intro p hp
+    simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨'r', by decide, by decide⟩
+    · exact ⟨'l', by decide, by decide⟩
+  · intro a ha
+    simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ⟨'r', by decide, by decide⟩
+    · exact ⟨'l', by decide, by decide⟩
+  · intro p hp
+    simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl <;> decide
+  · intro a ha mk hmk
+    simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at ha
+    simp only [localPathMarkers, List.mem_cons, List.not_mem_nil, or_false] at hmk
+    rcases ha with rfl | rfl <;> rcases hmk with rfl | rfl | rfl | rfl <;>
+      exact ⟨not_containsMarker_of_bool (by decide), not_containsMarker_of_bool (by decide)⟩
+  · intro a ha mk hmk
+    simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at ha
+    simp only [antiAnchoringMarkers, List.mem_cons, List.not_mem_nil, or_false] at hmk
+    rcases ha with rfl | rfl <;> rcases hmk with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      exact not_containsMarker_of_bool (by decide)
+  · intro e he
+    simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl <;> exact ⟨'r', by decide, by decide⟩
+
+theorem sampleBadCleanRoomLocalPath_refusal :
+    CleanRoomRefusal sampleBadCleanRoomLocalPath
+      (.hygieneViolation (.localPathLeak "remit.md" "/Users/")) :=
+  .localPathLeak (a := ⟨"remit.md", sampleLeakedPathText⟩) (mk := "/Users/")
+    (by decide) (by decide) (.inr (containsMarker_of_bool (by decide)))
+
+def sampleBadCleanRoomMissingArtifact : StagedManifest where
+  expectedFrozenArtifacts := ["remit.md", "ledger.md", "protocol.md"]
+  stagedArtifacts := sampleValidCleanRoom.stagedArtifacts
+  computeLedger := sampleValidCleanRoom.computeLedger
+
+theorem sampleBadCleanRoomMissingArtifact_refusal :
+    CleanRoomRefusal sampleBadCleanRoomMissingArtifact
+      (.hygieneViolation (.missingFrozenArtifact "protocol.md")) :=
+  .missingFrozenArtifact (by decide) (by decide)
+
+theorem sampleBadCleanRoomLedgerGap_refusal :
+    CleanRoomRefusal sampleBadCleanRoomLedgerGap (.computeLedgerMismatch 2000 2156) :=
+  .computeLedgerMismatch (by decide)
+
+theorem sampleBadCleanRoomTwoDefects_localPath :
+    CleanRoomRefusal sampleBadCleanRoomTwoDefects
+      (.hygieneViolation (.localPathLeak "remit.md" "/Users/")) :=
+  .localPathLeak (a := ⟨"remit.md", sampleLeakedPathText⟩) (mk := "/Users/")
+    (by decide) (by decide) (.inr (containsMarker_of_bool (by decide)))
+
+theorem sampleBadCleanRoomTwoDefects_ledgerGap :
+    CleanRoomRefusal sampleBadCleanRoomTwoDefects (.computeLedgerMismatch 2000 2156) :=
+  .computeLedgerMismatch (by decide)
+
+theorem exists_cleanRoomRefusal_of_not_valid (m : StagedManifest) (h : ¬ ValidCleanRoomManifest m) :
+    ∃ err, CleanRoomRefusal m err :=
+  (validCleanRoomManifest_total m).resolve_left h
+
+noncomputable def validateCleanRoomModelWith (err : CleanRoomError)
+    (_herr : CleanRoomRefusal sampleBadCleanRoomTwoDefects err) : ValidateCleanRoomFn :=
+  open Classical in
+  fun m =>
+    if m = sampleBadCleanRoomTwoDefects then
+      .refused err []
+    else if h : ValidCleanRoomManifest m then
+      .admitted
+    else
+      .refused (Classical.choose (exists_cleanRoomRefusal_of_not_valid m h)) []
+
+noncomputable def validateCleanRoomModel : ValidateCleanRoomFn :=
+  validateCleanRoomModelWith (.hygieneViolation (.localPathLeak "remit.md" "/Users/"))
+    sampleBadCleanRoomTwoDefects_localPath
+
+theorem validateCleanRoomModelWith_meets (err : CleanRoomError)
+    (herr : CleanRoomRefusal sampleBadCleanRoomTwoDefects err) :
+    validateCleanRoomRecord.Meets (validateCleanRoomModelWith err herr) := by
+  refine ⟨(fun _ h => nomatch h), fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro m
+    dsimp [validateCleanRoomModelWith]
+    split
+    · next heq =>
+      subst heq
+      exact ⟨(fun h => by cases h), (fun hv => absurd hv (fun h => validCleanRoomManifest_and_refusal_disjoint h herr))⟩
+    · split
+      · next hv => exact ⟨fun _ => hv, fun _ => rfl⟩
+      · next hnv => exact ⟨(fun h => by cases h), (fun hv => absurd hv hnv)⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro m primary extras hres
+    dsimp [validateCleanRoomModelWith] at hres
+    split at hres
+    · next heq =>
+      cases hres
+      subst heq
+      exact ⟨herr, fun _ h => nomatch h⟩
+    · split at hres
+      · cases hres
+      · next hnv =>
+        cases hres
+        exact ⟨Classical.choose_spec (exists_cleanRoomRefusal_of_not_valid m hnv), fun _ h => nomatch h⟩
+  exact nomatch hp
+
+theorem validateCleanRoomModel_meets : validateCleanRoomRecord.Meets validateCleanRoomModel :=
+  validateCleanRoomModelWith_meets (.hygieneViolation (.localPathLeak "remit.md" "/Users/"))
+    sampleBadCleanRoomTwoDefects_localPath
+
+theorem validateCleanRoom_o2 : O2 validateCleanRoomRecord := by
+  refine (o2_correct _).mpr ⟨⟨validateCleanRoomModel, (fun _ h => nomatch h)⟩, fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨sampleValidCleanRoom, sampleValidCleanRoom_valid⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨(sampleBadCleanRoomLocalPath, .hygieneViolation (.localPathLeak "remit.md" "/Users/")),
+      sampleBadCleanRoomLocalPath_refusal⟩
+  exact nomatch hp
+
+theorem validateCleanRoom_o2Run : O2Run validateCleanRoomRecord :=
+  o2Run_of_meets validateCleanRoomModel_meets
+
+theorem validateCleanRoom_o3 : O3 validateCleanRoomRecord := by
+  refine (o3_correct _).mpr fun c hc => ?_
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .admitted, fun h => ?_⟩
+    exact validCleanRoomManifest_and_refusal_disjoint
+      ((h sampleBadCleanRoomLocalPath).mp rfl) sampleBadCleanRoomLocalPath_refusal
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .refused .emptyExpectedFrozenArtifacts [], fun h => ?_⟩
+    exact validCleanRoomManifest_and_refusal_disjoint sampleValidCleanRoom_valid
+      (h sampleValidCleanRoom .emptyExpectedFrozenArtifacts [] rfl).1
+  exact nomatch hc
+
+theorem validateCleanRoom_o4 : O4 validateCleanRoomRecord := o4_function _ rfl
+
+def ValidateCleanRoomFreedom : Freedom ValidateCleanRoomFn :=
+  .rel fun f g => ∀ m, f m = .admitted ↔ g m = .admitted
+
+theorem validateCleanRoom_o5 : O5 validateCleanRoomRecord ValidateCleanRoomFreedom := by
+  refine ⟨fun f g hf hg m => ?_, trivial⟩
+  exact (hf.2 _ List.mem_cons_self m).trans (hg.2 _ List.mem_cons_self m).symm
+
+theorem validateCleanRoom_not_o5_eq : ¬ O5 validateCleanRoomRecord .eq := by
+  refine not_o5_eq validateCleanRoomModel_meets
+    (validateCleanRoomModelWith_meets (.computeLedgerMismatch 2000 2156) sampleBadCleanRoomTwoDefects_ledgerGap)
+    fun heq => ?_
+  have hdiff := congrFun heq sampleBadCleanRoomTwoDefects
+  simp [validateCleanRoomModel, validateCleanRoomModelWith] at hdiff
+
+theorem validateCleanRoom_const_fails (c : CheckVerdict CleanRoomError) :
+    ¬ validateCleanRoomRecord.Meets (fun _ => c) := by
+  intro hm
+  cases c with
+  | admitted =>
+    exact validCleanRoomManifest_and_refusal_disjoint
+      ((hm.2 _ List.mem_cons_self sampleBadCleanRoomLocalPath).mp rfl)
+      sampleBadCleanRoomLocalPath_refusal
+  | refused _ _ =>
+    cases ((hm.2 _ List.mem_cons_self sampleValidCleanRoom).mpr sampleValidCleanRoom_valid)
+
+theorem validateCleanRoom_verdicts :
+    Verdicts validateCleanRoomRecord
+      (List.replicate (degenerate ValidateCleanRoomFn).length false) := by
+  exact verdicts_all_false_fn (fun v => ⟨(HasCode.iso (α := CheckVerdict CleanRoomError)).inv v, rfl⟩)
+    rfl validateCleanRoomRecord validateCleanRoom_const_fails
+
+def validateCleanRoomDecidesClause : Clause ValidateCleanRoomFn :=
+  ⟨"decides_valid_clean_room", fun f => ∀ m, f m = .admitted ↔ ValidCleanRoomManifest m⟩
+
+theorem validateCleanRoom_oPair_whole :
+    ∀ c ∈ validateCleanRoomRecord.props,
+      OPair (Pair.whole validateCleanRoomRecord c) validateCleanRoomRecord.Meets :=
+  fun c hc => (oPair_whole_iff _ _ _).mpr
+    ⟨validateCleanRoomModel, validateCleanRoomModel_meets, fun _ => validateCleanRoomModel_meets.2 c hc⟩
+
+def validateCleanRoomPerInputPair : Pair ValidateCleanRoomFn where
+  Input := StagedManifest
+  pre := fun _ => True
+  post := fun m f => f m = .admitted ↔ ValidCleanRoomManifest m
+
+theorem validateCleanRoom_perInput_pairOf :
+    validateCleanRoomRecord.PairOf validateCleanRoomDecidesClause validateCleanRoomPerInputPair :=
+  ⟨List.mem_cons_self, fun f => by
+    simp [IntentRecord.Dom, validateCleanRoomRecord, Pair.Met, validateCleanRoomPerInputPair,
+      validateCleanRoomDecidesClause]⟩
+
+theorem validateCleanRoom_perInput_oPair :
+    OPair validateCleanRoomPerInputPair validateCleanRoomRecord.Meets :=
+  (oPair_correct _ _).mpr ⟨⟨sampleValidCleanRoom, trivial⟩, fun m _ =>
+    ⟨validateCleanRoomModel, validateCleanRoomModel_meets,
+      validateCleanRoomModel_meets.2 _ List.mem_cons_self m⟩⟩
+
+theorem cleanRoom_eq_of_apply_eq (f : ValidateCleanRoomFn) (x y : StagedManifest)
+    (h : ((Covered.iso (W := ValidateCleanRoomFn)).to f).apply ((HasCode.iso (α := StagedManifest)).to x, ()) =
+         ((Covered.iso (W := ValidateCleanRoomFn)).to f).apply ((HasCode.iso (α := StagedManifest)).to y, ())) :
+    f x = f y := by
+  change (HasCode.iso (α := CheckVerdict CleanRoomError)).to
+      (f ((HasCode.iso (α := StagedManifest)).inv ((HasCode.iso (α := StagedManifest)).to x))) =
+    (HasCode.iso (α := CheckVerdict CleanRoomError)).to
+      (f ((HasCode.iso (α := StagedManifest)).inv ((HasCode.iso (α := StagedManifest)).to y))) at h
+  rw [Iso.inv_to, Iso.inv_to] at h
+  have hinv := congrArg (HasCode.iso (α := CheckVerdict CleanRoomError)).inv h
+  rwa [Iso.inv_to, Iso.inv_to] at hinv
+
+theorem validateCleanRoom_whole_witnessVerdicts :
+    WitnessVerdicts (Pair.whole validateCleanRoomRecord validateCleanRoomDecidesClause)
+      (List.replicate (witnesses ValidateCleanRoomFn).length false) := by
+  refine witnessVerdicts_whole_all_false_fn rfl rfl
+    (fun v => ⟨(HasCode.iso (α := CheckVerdict CleanRoomError)).inv v, rfl⟩) rfl
+    validateCleanRoomRecord rfl validateCleanRoomDecidesClause ?_ ?_
+  · intro b hb
+    cases b with
+    | admitted =>
+      exact validCleanRoomManifest_and_refusal_disjoint
+        ((hb sampleBadCleanRoomLocalPath).mp rfl) sampleBadCleanRoomLocalPath_refusal
+    | refused _ _ =>
+      cases ((hb sampleValidCleanRoom).mpr sampleValidCleanRoom_valid)
+  · intro k hk
+    have hsplit := declProd_clock_split (by decide) k ((Sig.mem_clocks_iff k).mp hk)
+      ((HasCode.iso (α := StagedManifest)).to sampleValidCleanRoom)
+      ((HasCode.iso (α := StagedManifest)).to sampleBadCleanRoomLocalPath)
+      ((HasCode.iso (α := StagedManifest)).to sampleBadCleanRoomMissingArtifact) rfl rfl
+    rcases hsplit with hEq | hEq
+    · refine ⟨((HasCode.iso (α := StagedManifest)).to sampleValidCleanRoom, ()),
+        ((HasCode.iso (α := StagedManifest)).to sampleBadCleanRoomLocalPath, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := cleanRoom_eq_of_apply_eq f sampleValidCleanRoom sampleBadCleanRoomLocalPath hsame
+      have h1 : f sampleValidCleanRoom = .admitted := (hf sampleValidCleanRoom).mpr sampleValidCleanRoom_valid
+      rw [hfeq] at h1
+      exact validCleanRoomManifest_and_refusal_disjoint
+        ((hf sampleBadCleanRoomLocalPath).mp h1) sampleBadCleanRoomLocalPath_refusal
+    · refine ⟨((HasCode.iso (α := StagedManifest)).to sampleValidCleanRoom, ()),
+        ((HasCode.iso (α := StagedManifest)).to sampleBadCleanRoomMissingArtifact, ()), hEq, fun f hf hsame => ?_⟩
+      have hfeq := cleanRoom_eq_of_apply_eq f sampleValidCleanRoom sampleBadCleanRoomMissingArtifact hsame
+      have h1 : f sampleValidCleanRoom = .admitted := (hf sampleValidCleanRoom).mpr sampleValidCleanRoom_valid
+      rw [hfeq] at h1
+      exact validCleanRoomManifest_and_refusal_disjoint
+        ((hf sampleBadCleanRoomMissingArtifact).mp h1) sampleBadCleanRoomMissingArtifact_refusal
+
+noncomputable def validateCleanRoomExtraTestAttack : ValidateCleanRoomFn :=
+  fun m =>
+    if m == sampleValidCleanRoom then .refused .emptyExpectedFrozenArtifacts []
+    else validateCleanRoomModel m
+
+theorem validateCleanRoom_extraTest_attack_fails :
+    ¬ validateCleanRoomRecord.Meets validateCleanRoomExtraTestAttack := by
+  intro hm
+  have hok := (hm.2 _ List.mem_cons_self sampleValidCleanRoom).mpr sampleValidCleanRoom_valid
+  simp [validateCleanRoomExtraTestAttack] at hok
+
+noncomputable def validateCleanRoomRefuseGoodAttack : ValidateCleanRoomFn :=
+  fun m =>
+    match validateCleanRoomModel m with
+    | .admitted => .refused .emptyExpectedFrozenArtifacts []
+    | .refused p es => .refused p es
+
+theorem validateCleanRoom_refuseGood_attack_fails :
+    ¬ validateCleanRoomRecord.Meets validateCleanRoomRefuseGoodAttack := by
+  intro hm
+  have hok : validateCleanRoomModel sampleValidCleanRoom = .admitted :=
+    (validateCleanRoomModel_meets.2 _ List.mem_cons_self sampleValidCleanRoom).mpr sampleValidCleanRoom_valid
+  have hbad := (hm.2 _ List.mem_cons_self sampleValidCleanRoom).mpr sampleValidCleanRoom_valid
+  simp [validateCleanRoomRefuseGoodAttack, hok] at hbad
+
+theorem validateCleanRoom_healthy_owed :
+    ∀ f m, validateCleanRoomRecord.Meets f → HealthyCleanRoomManifest m → f m = .admitted :=
+  fun _ m hf hh => (hf.2 _ List.mem_cons_self m).mpr ((validCleanRoomManifest_iff_healthy m).mpr hh)
+
+theorem validateCleanRoom_positive_model :
+    ∃ f m, validateCleanRoomRecord.Meets f ∧ HealthyCleanRoomManifest m ∧ f m = .admitted :=
+  ⟨validateCleanRoomModel, sampleValidCleanRoom, validateCleanRoomModel_meets,
+    (validCleanRoomManifest_iff_healthy _).mp sampleValidCleanRoom_valid,
+    validateCleanRoom_healthy_owed validateCleanRoomModel sampleValidCleanRoom validateCleanRoomModel_meets
+      ((validCleanRoomManifest_iff_healthy _).mp sampleValidCleanRoom_valid)⟩
+
+theorem validateCleanRoom_negative_model :
+    ∃ (f : ValidateCleanRoomFn) (m : StagedManifest),
+      (∀ x, f x = .admitted → ValidCleanRoomManifest x) ∧
+      HealthyCleanRoomManifest m ∧ f m ≠ .admitted :=
+  ⟨fun _ => .refused .emptyExpectedFrozenArtifacts [], sampleValidCleanRoom, (fun _ h => by cases h),
+    (validCleanRoomManifest_iff_healthy _).mp sampleValidCleanRoom_valid, by decide⟩
+
+theorem validateCleanRoom_outside_healthy : ∃ m, ¬ HealthyCleanRoomManifest m :=
+  ⟨sampleBadCleanRoomLocalPath, cleanRoomRefusal_classified _ _ sampleBadCleanRoomLocalPath_refusal⟩
+
+theorem validateCleanRoom_reason_classified :
+    ∀ f m primary extras, validateCleanRoomRecord.Meets f →
+      f m = .refused primary extras →
+        CleanRoomRefusal m primary ∧ ¬ HealthyCleanRoomManifest m := by
+  intro f m primary extras hf hres
+  have hpr := (hf.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) m primary extras hres).1
+  exact ⟨hpr, cleanRoomRefusal_classified m primary hpr⟩
+
+theorem validateCleanRoom_refuses_local_path_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → mk ∈ localPathMarkers →
+        (ContainsMarker mk a.path ∨ ContainsMarker mk a.content) →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem hmk hhit hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.localPathLeak hmem hmk hhit)
+
+theorem validateCleanRoom_refuses_anti_anchoring :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → mk ∈ antiAnchoringMarkers →
+        ContainsMarker mk a.content → f m ≠ .admitted := by
+  intro f hf m a mk hmem hmk hhit hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.embeddedAntiAnchoring hmem hmk hhit)
+
+theorem validateCleanRoom_refuses_missing_frozen_artifact :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m p, p ∈ m.expectedFrozenArtifacts → p ∉ m.stagedArtifacts.map (·.path) →
+        f m ≠ .admitted := by
+  intro f hf m p hmem hnot hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.missingFrozenArtifact hmem hnot)
+
+theorem validateCleanRoom_refuses_compute_ledger_mismatch :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m, itemizedDurationMs m.computeLedger.entries ≠ m.computeLedger.rawEvidenceTotalMs →
+        f m ≠ .admitted := by
+  intro f hf m hne hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.computeLedgerMismatch hne)
+
+theorem validateCleanRoom_refuses_compute_budget_exceeded :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m, m.computeLedger.rawEvidenceTotalMs > m.computeLedger.budgetCapMs →
+        f m ≠ .admitted := by
+  intro f hf m hgt hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.computeBudgetExceeded hgt)
+
+end CleanRoomAdequacy
+
+end ArdaSpecification.Adequacy
