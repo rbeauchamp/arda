@@ -25,7 +25,7 @@ inductive SqlParam where
 @[extern "arda_ffi_flock_acquire"] opaque flockAcquire (path : @& String) : IO LockHandle
 @[extern "arda_ffi_flock_release"] opaque flockRelease (h : @& LockHandle) : IO Unit
 @[extern "arda_ffi_setpgid"] opaque setPgid (pid pgid : UInt32) : IO Unit
-@[extern "arda_ffi_sqlite_open"] opaque sqliteOpen (path : @& String) (readOnly : Bool) : IO DbHandle
+@[extern "arda_ffi_sqlite_open"] opaque sqliteOpen (path : @& String) (mode : UInt8) : IO DbHandle
 @[extern "arda_ffi_sqlite_close"] opaque sqliteClose (db : @& DbHandle) : IO Unit
 @[extern "arda_ffi_sqlite_exec"] opaque sqliteExec (db : @& DbHandle) (sql : @& String) : IO Unit
 @[extern "arda_ffi_sqlite_exec_params"] opaque sqliteExecParams (db : @& DbHandle) (sql : @& String) (params : @& Array SqlParam) : IO Unit
@@ -45,10 +45,19 @@ def schemaDdl : String :=
 def ignoring (act : IO Unit) : IO Unit :=
   try act catch _ => pure ()
 
+def encodeSqliteUriPath (p : String) : String := Id.run do
+  let mut out := ""
+  for c in p.toList do
+    if c == '%' then out := out ++ "%25"
+    else if c == '?' then out := out ++ "%3F"
+    else if c == '#' then out := out ++ "%23"
+    else out := out.push c
+  return out
+
 def withWriteTx {α : Type} (dbPath : String) (action : DbHandle → IO (Bool × α)) : IO α := do
   let lock ← flockAcquire (dbPath ++ ".lock")
   try
-    let db ← sqliteOpen dbPath false
+    let db ← sqliteOpen dbPath 0
     try
       sqliteExec db schemaPragmas
       sqliteExec db schemaDdl
@@ -64,11 +73,44 @@ def withWriteTx {α : Type} (dbPath : String) (action : DbHandle → IO (Bool ×
     finally ignoring (sqliteClose db)
   finally ignoring (flockRelease lock)
 
+def tryOpenRwReadOnly (dbPath : String) : IO (Option DbHandle) := do
+  let db? ← try pure (some (← sqliteOpen dbPath 1)) catch _ => pure none
+  match db? with
+  | none => return none
+  | some db =>
+    try
+      sqliteExec db readPragmas
+      let _ ← sqliteQueryParams db "SELECT 1 FROM sqlite_master LIMIT 1;" #[]
+      return some db
+    catch _ =>
+      ignoring (sqliteClose db)
+      return none
+
+def openReadDb (dbPath : String) : IO DbHandle := do
+  match ← tryOpenRwReadOnly dbPath with
+  | some db => return db
+  | none =>
+    let walPath := System.FilePath.mk (dbPath ++ "-wal")
+    let walPresent ← try let _ ← walPath.symlinkMetadata; pure true catch _ => pure false
+    if walPresent then
+      let m ← walPath.metadata
+      if m.type != .file || m.byteSize > 0 then
+        throw <| IO.userError s!"refusing immutable read with non-empty WAL: {dbPath}-wal"
+    let absPath ← if dbPath.startsWith "/" then pure dbPath else pure (((← IO.currentDir) / dbPath).toString)
+    let cleanAbs := "/" ++ String.ofList (absPath.toList.dropWhile (· == '/'))
+    let uri := "file://" ++ encodeSqliteUriPath cleanAbs ++ "?immutable=1"
+    let db ← sqliteOpen uri 2
+    try
+      sqliteExec db "PRAGMA query_only=ON; PRAGMA foreign_keys=ON;"
+      return db
+    catch err =>
+      ignoring (sqliteClose db)
+      throw err
+
 def withReadDb {α : Type} (dbPath : String) (action : DbHandle → IO α) : IO α := do
   unless ← (System.FilePath.mk dbPath).pathExists do throw <| IO.userError s!"database does not exist: {dbPath}"
-  let db ← sqliteOpen dbPath true
+  let db ← openReadDb dbPath
   try
-    sqliteExec db readPragmas
     action db
   finally ignoring (sqliteClose db)
 

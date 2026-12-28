@@ -131,12 +131,16 @@ LEAN_EXPORT lean_obj_res arda_ffi_setpgid(uint32_t pid, uint32_t pgid) {
     return lean_io_result_mk_ok(lean_box(0));
 }
 
-LEAN_EXPORT lean_obj_res arda_ffi_sqlite_open(b_lean_obj_arg path_obj, uint8_t read_only) {
+LEAN_EXPORT lean_obj_res arda_ffi_sqlite_open(b_lean_obj_arg path_obj, uint8_t mode) {
     const char *path = NULL;
     size_t len = 0;
     if (!cstr_no_nul(path_obj, &path, &len) || len == 0) return io_err_msg("invalid SQLite path");
+    int flags;
+    if (mode == 0) flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+    else if (mode == 1) flags = SQLITE_OPEN_READWRITE;
+    else if (mode == 2) flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI;
+    else return io_err_msg("invalid SQLite open mode");
     sqlite3 *db = NULL;
-    int flags = read_only ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
     int rc = sqlite3_open_v2(path, &db, flags, NULL);
     if (rc != SQLITE_OK || !db) {
         lean_obj_res err = io_err_join("sqlite3_open_v2", db ? sqlite3_errmsg(db) : sqlite3_errstr(rc));
