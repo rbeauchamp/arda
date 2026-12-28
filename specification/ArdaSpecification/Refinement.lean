@@ -37,6 +37,14 @@ theorem isSha256Hex_eq_true_iff (s : String) :
   unfold Arda.isSha256Hex IsSha256Hex
   simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, isLowerHexChar_eq_true_iff]
 
+theorem splitSlash_eq (cs : List Char) :
+    Arda.splitSlash cs = Records.splitSlash cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih =>
+    simp only [Arda.splitSlash, Records.splitSlash, ih]
+    cases Records.splitSlash rest <;> rfl
+
 theorem verdictOfErrors_eq_admitted_iff {ε : Type} (errs : List ε) :
     Arda.verdictOfErrors errs = .admitted ↔ errs = [] := by
   cases errs <;> simp [Arda.verdictOfErrors]
@@ -666,44 +674,61 @@ end PriorArtRefinement
 
 section CampaignOutcomeRefinement
 
-theorem campaign_dropLeadingWs_eq (cs : List Char) :
-    Arda.Campaign.dropLeadingWs cs = Records.dropLeadingWs cs := by
-  induction cs with
-  | nil => rfl
-  | cons c rest ih => simp [Arda.Campaign.dropLeadingWs, Records.dropLeadingWs, ih]
+theorem campaign_isTargetSlugChar_iff (c : Char) :
+    Arda.Campaign.isTargetSlugChar c = true ↔ IsTargetSlugChar c := by
+  unfold Arda.Campaign.isTargetSlugChar IsTargetSlugChar
+  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, or_assoc]
 
-theorem campaign_dropLeadingSlash_eq (cs : List Char) :
-    Arda.Campaign.dropLeadingSlash cs = Records.dropLeadingSlash cs := by
-  induction cs with
-  | nil => rfl
-  | cons c rest ih =>
-    by_cases hc : c = '/'
-    · subst hc; simp [Arda.Campaign.dropLeadingSlash, Records.dropLeadingSlash, ih]
-    · have h1 : Arda.Campaign.dropLeadingSlash (c :: rest) = c :: rest := by
-        conv => lhs; unfold Arda.Campaign.dropLeadingSlash
-        split <;> rename_i heq
-        · exfalso; exact hc (List.cons.inj heq).1
-        · rfl
-      have h2 : Records.dropLeadingSlash (c :: rest) = c :: rest := by
-        conv => lhs; unfold Records.dropLeadingSlash
-        split <;> rename_i heq
-        · exfalso; exact hc (List.cons.inj heq).1
-        · rfl
-      rw [h1, h2]
+theorem campaign_endsWithDotGitCI_iff (seg : List Char) :
+    Arda.Campaign.endsWithDotGitCI seg = true ↔ EndsWithDotGitCI seg := by
+  unfold Arda.Campaign.endsWithDotGitCI EndsWithDotGitCI
+  cases (seg.map Char.toLower).reverse with
+  | nil => simp
+  | cons c1 r1 =>
+    cases r1 with
+    | nil => simp
+    | cons c2 r2 =>
+      cases r2 with
+      | nil => simp
+      | cons c3 r3 =>
+        cases r3 with
+        | nil => simp
+        | cons c4 r4 =>
+          simp [Bool.and_eq_true, beq_iff_eq, and_assoc]
 
-theorem campaign_stripTrailingDotGit_eq (cs : List Char) :
-    Arda.Campaign.stripTrailingDotGit cs = Records.stripTrailingDotGit cs := by
-  unfold Arda.Campaign.stripTrailingDotGit Records.stripTrailingDotGit
-  cases cs.reverse <;> rfl
+theorem campaign_isTargetSlugSegment_iff (seg : List Char) :
+    Arda.Campaign.isTargetSlugSegment seg = true ↔ ValidTargetSegment seg := by
+  unfold Arda.Campaign.isTargetSlugSegment ValidTargetSegment
+  cases seg with
+  | nil => simp
+  | cons c cs =>
+    simp only [List.isEmpty_cons, Bool.not_false, Bool.true_and, Bool.and_eq_true,
+      bne_iff_ne, ne_eq, Bool.not_eq_true', List.all_eq_true, campaign_isTargetSlugChar_iff,
+      List.cons_ne_nil, not_false_eq_true, true_and]
+    have hgit : Arda.Campaign.endsWithDotGitCI (c :: cs) = false ↔ ¬ EndsWithDotGitCI (c :: cs) := by
+      rw [← campaign_endsWithDotGitCI_iff]
+      cases Arda.Campaign.endsWithDotGitCI (c :: cs) <;> simp
+    rw [hgit]
+    simp only [and_assoc]
+
+theorem campaign_isCanonicalTarget_iff (s : String) :
+    Arda.Campaign.isCanonicalTarget s = true ↔ ValidCanonicalTarget s := by
+  unfold Arda.Campaign.isCanonicalTarget ValidCanonicalTarget
+  rw [splitSlash_eq]
+  cases Records.splitSlash s.toList with
+  | nil => simp
+  | cons a rest =>
+    cases rest with
+    | nil => exact campaign_isTargetSlugSegment_iff a
+    | cons b rest' =>
+      cases rest' with
+      | nil => simp [Bool.and_eq_true, campaign_isTargetSlugSegment_iff]
+      | cons _ _ => simp
 
 theorem campaign_isArdaTarget_iff (s : String) :
     Arda.Campaign.isArdaTarget s = true ↔ IsArdaTarget s := by
-  unfold Arda.Campaign.isArdaTarget Arda.Campaign.canonicalTargetChars
-    IsArdaTarget Records.normLowerChars Arda.Campaign.ardaTargetSpellings Records.ardaTargetSpellings
-  dsimp only
-  rw [campaign_dropLeadingWs_eq, campaign_dropLeadingWs_eq,
-    campaign_dropLeadingSlash_eq, campaign_stripTrailingDotGit_eq, campaign_dropLeadingSlash_eq]
-  exact List.contains_iff_mem
+  unfold Arda.Campaign.isArdaTarget IsArdaTarget
+  simp only [Bool.or_eq_true, beq_iff_eq]
 
 theorem campaign_requiredMinReferees_eq (o : OutcomeKind) :
     Arda.Campaign.requiredMinReferees o = Records.requiredMinReferees o := by
@@ -730,7 +755,7 @@ theorem campaign_isValidDiscoveryConfirmation_iff (p : CampaignOutcomeProposal) 
 
 theorem governanceErrors_eq_nil_iff (p : CampaignOutcomeProposal) :
     Arda.Campaign.governanceErrors p = [] ↔
-      HasNonWhitespace p.governance.targetProject ∧
+      ValidCanonicalTarget p.governance.targetProject ∧
       ¬ IsArdaTarget p.governance.targetProject ∧
       p.governance.campaignState = .active ∧
       p.governance.integrityViolationDetected = false ∧
@@ -755,9 +780,25 @@ theorem governanceErrors_eq_nil_iff (p : CampaignOutcomeProposal) :
   simp only [List.append_eq_nil_iff, count_dup_filterMap_eq_nil_iff]
   simp only [filterMap_eq_nil_iff, flatMap_eq_nil_iff, List.append_eq_nil_iff,
     campaign_acceptedFinalPacketReviews_eq, campaign_requiredMinReferees_eq]
-  have htnb : (if hasNonWhitespace p.governance.targetProject = true then [] else [OutcomeGovernanceError.blankTargetProject]) = [] ↔
-      HasNonWhitespace p.governance.targetProject := by
-    rw [← hasNonWhitespace_eq_true_iff]; cases hasNonWhitespace p.governance.targetProject <;> simp
+  have htnb : (if hasNonWhitespace p.governance.targetProject = true then
+        if Arda.Campaign.isCanonicalTarget p.governance.targetProject = true then []
+        else [OutcomeGovernanceError.invalidTargetProject]
+      else [OutcomeGovernanceError.blankTargetProject]) = [] ↔
+      ValidCanonicalTarget p.governance.targetProject := by
+    constructor
+    · intro h
+      by_cases hnb : hasNonWhitespace p.governance.targetProject = true
+      · simp only [hnb, ↓reduceIte] at h
+        by_cases hc : Arda.Campaign.isCanonicalTarget p.governance.targetProject = true
+        · exact (campaign_isCanonicalTarget_iff _).mp hc
+        · simp [hc] at h
+      · simp [hnb] at h
+    · intro hv
+      have hnb : hasNonWhitespace p.governance.targetProject = true :=
+        (hasNonWhitespace_eq_true_iff _).mpr (hasNonWhitespace_of_validCanonicalTarget hv)
+      have hc : Arda.Campaign.isCanonicalTarget p.governance.targetProject = true :=
+        (campaign_isCanonicalTarget_iff _).mpr hv
+      simp [hnb, hc]
   have htself : (if Arda.Campaign.isArdaTarget p.governance.targetProject = true then [OutcomeGovernanceError.targetSelfImprovement] else []) = [] ↔
       ¬ IsArdaTarget p.governance.targetProject := by
     rw [← campaign_isArdaTarget_iff]; cases Arda.Campaign.isArdaTarget p.governance.targetProject <;> simp
@@ -904,7 +945,11 @@ theorem governanceErrors_sound (p : CampaignOutcomeProposal) {err : OutcomeGover
   rcases herr with ((((((ht | hs) | ha) | hfp) | hdup) | hrev) | hmin)
   · rcases ht with h1 | h2
     · split at h1
-      · cases h1
+      · split at h1
+        · cases h1
+        · next hnc =>
+          rw [List.mem_singleton.mp h1]
+          exact .invalidTargetProject (fun h => hnc ((campaign_isCanonicalTarget_iff _).mpr h))
       · next hnf =>
         rw [List.mem_singleton.mp h1]
         exact .blankTargetProject (fun h => hnf ((hasNonWhitespace_eq_true_iff _).mpr h))
@@ -1322,34 +1367,37 @@ theorem hygiene_containsMarkerCI_iff (mk txt : String) :
   rw [hygiene_isInfixChars_eq]
   exact isInfixBool_eq_true_iff _ _
 
+theorem hygiene_isSafePathChar_iff (c : Char) :
+    Arda.Hygiene.isSafePathChar c = true ↔ IsSafePathChar c := by
+  unfold Arda.Hygiene.isSafePathChar IsSafePathChar
+  simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, and_assoc]
+
+theorem hygiene_isSafePathSegment_iff (seg : List Char) :
+    Arda.Hygiene.isSafePathSegment seg = true ↔ SafePathSegment seg := by
+  unfold Arda.Hygiene.isSafePathSegment SafePathSegment
+  cases seg with
+  | nil => simp
+  | cons c cs =>
+    simp only [List.isEmpty_cons, Bool.not_false, Bool.true_and, Bool.and_eq_true,
+      bne_iff_ne, ne_eq, List.head?_cons, Option.map_some, Option.getD_some,
+      Bool.not_eq_true', List.all_eq_true, hygiene_isSafePathChar_iff,
+      List.cons_ne_nil, not_false_eq_true, true_and, Option.some.injEq, forall_eq']
+    have hrev : ((c :: cs).reverse.head?.map fun x => !x.isWhitespace).getD false = true ↔
+        ∀ x, (c :: cs).reverse.head? = some x → x.isWhitespace = false := by
+      cases h : (c :: cs).reverse with
+      | nil =>
+        have hlen : (c :: cs).reverse.length = 0 := by rw [h]; rfl
+        simp at hlen
+      | cons last rest => simp
+    rw [hrev]
+    simp only [and_assoc]
+
 theorem hygiene_isSafeRelativePath_iff (p : String) :
     Arda.Hygiene.isSafeRelativePath p = true ↔ SafeRelativePath p := by
   unfold Arda.Hygiene.isSafeRelativePath SafeRelativePath
   dsimp only
-  simp only [Bool.and_eq_true, hasNonWhitespace_eq_true_iff, bne_iff_ne, ne_eq,
-    Bool.not_eq_true', List.all_eq_true, decide_eq_true_eq, hygiene_localPathMarkers_eq]
-  have hhead : (p.toList.head?.map fun x => !x.isWhitespace).getD true = true ↔
-      ∀ c, p.toList.head? = some c → c.isWhitespace = false := by
-    cases p.toList.head? with
-    | none => simp
-    | some c => simp
-  have hlast : (p.toList.reverse.head?.map fun x => !x.isWhitespace).getD true = true ↔
-      ∀ c, p.toList.reverse.head? = some c → c.isWhitespace = false := by
-    cases p.toList.reverse.head? with
-    | none => simp
-    | some c => simp
-  have hcolon : p.toList.contains ':' = false ↔ ':' ∉ p.toList := by
-    by_cases h : ':' ∈ p.toList <;> simp [h]
-  have h1 : Arda.Hygiene.containsMarkerCI ".." p = false ↔ ¬ ContainsMarker ".." p := by
-    rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI ".." p <;> simp
-  have h2 : Arda.Hygiene.containsMarkerCI "\\" p = false ↔ ¬ ContainsMarker "\\" p := by
-    rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI "\\" p <;> simp
-  have h3 : (∀ mk ∈ Records.localPathMarkers, Arda.Hygiene.containsMarkerCI mk p = false) ↔
-      ∀ mk ∈ Records.localPathMarkers, ¬ ContainsMarker mk p := by
-    refine forall₂_congr fun mk _ => ?_
-    rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI mk p <;> simp
-  rw [hhead, hlast, hcolon, h1, h2, h3]
-  simp only [and_assoc]
+  rw [splitSlash_eq]
+  cases Records.splitSlash p.toList <;> simp [hygiene_isSafePathSegment_iff]
 
 theorem hygiene_isAllowedArtifactKind_iff (sk : StageKind) (ak : ArtifactKind) :
     Arda.Hygiene.isAllowedArtifactKind sk ak = true ↔ AllowedArtifactKind sk ak := by

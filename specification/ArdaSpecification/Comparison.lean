@@ -288,6 +288,12 @@ def mappedPausedProposal : CampaignOutcomeProposal :=
   { sampleValidDiscovery with
     governance := { sampleValidDiscovery.governance with campaignState := .pausedForOwner } }
 
+def mappedUrlTargetProposal : CampaignOutcomeProposal :=
+  { sampleValidDiscovery with
+    governance :=
+      { sampleValidDiscovery.governance with
+        targetProject := "https://github.com/rbeauchamp/acorn" } }
+
 theorem outcome_compare_formal_discovery_valid :
     BlindArdaSpec.CampaignContract.ValidCampaignSnapshot
         BlindArdaSpec.CampaignContract.samplePredating
@@ -406,6 +412,34 @@ theorem outcome_compare_paused_cannot_handoff :
         ((hf.2 _ List.mem_cons_self mappedPausedProposal out).mp hok).1
         (.campaignNotActive (by decide))⟩
 
+theorem outcome_compare_non_canonical_target_separation :
+    BlindArdaSpec.CampaignContract.ValidExternalTarget
+        { BlindArdaSpec.CampaignContract.acornTarget with
+          id := "https://github.com/rbeauchamp/acorn"
+          holdoutSpheres :=
+            BlindArdaSpec.CampaignContract.acornTarget.holdoutSpheres.map fun hs =>
+              { hs with targetId := "https://github.com/rbeauchamp/acorn" } } ∧
+      ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+        ∀ out, f mappedUrlTargetProposal ≠ .admitted out := by
+  refine ⟨?_, fun _ hf out hok =>
+    validCampaignOutcome_and_refusal_disjoint
+      ((hf.2 _ List.mem_cons_self mappedUrlTargetProposal out).mp hok).1
+      (.invalidTargetProject (not_validCanonicalTarget_of_bool (by decide)))⟩
+  refine ⟨by decide, rfl, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, ?_⟩
+  intro i j hi hj hne
+  match i, j with
+  | 0, 1 =>
+      simp [BlindArdaSpec.CampaignContract.acornTarget]
+      decide
+  | 1, 0 =>
+      simp [BlindArdaSpec.CampaignContract.acornTarget]
+      decide
+  | 0, 0 => exact False.elim (hne rfl)
+  | 1, 1 => exact False.elim (hne rfl)
+  | _ + 2, _ => simp [BlindArdaSpec.CampaignContract.acornTarget] at hi; omega
+  | _, _ + 2 => simp [BlindArdaSpec.CampaignContract.acornTarget] at hj; omega
+
 end CampaignOutcomeComparison
 
 section CleanRoomComparison
@@ -443,6 +477,15 @@ def mappedComputeCapCleanRoom : StagedManifest :=
       { entries := [⟨"c-01", "ev-01", 75000⟩, ⟨"c-02", "ev-02", 50000⟩]
         rawEvidenceTotalMs := 125000
         budgetCapMs := 100000 } }
+
+def mappedDotSlashCleanRoom : StagedManifest :=
+  { sampleValidCleanRoom with
+    expectedFrozenArtifacts :=
+      [ ⟨"./remit.md", .narrativeDoc, sampleSha256⟩
+      , ⟨"holdout.bin", .rawHoldoutPayload, sampleSha256Alt⟩ ]
+    stagedArtifacts :=
+      [ ⟨"./remit.md", .narrativeDoc, sampleSha256, "Target != arda."⟩
+      , ⟨"holdout.bin", .rawHoldoutPayload, sampleSha256Alt, "opaque sealed payload"⟩ ] }
 
 theorem cleanRoom_compare_valid_stage :
     (BlindArdaSpec.StagingContract.ValidCleanRoomStage
@@ -584,6 +627,30 @@ theorem cleanRoom_compare_compute_cap_refused :
     validCleanRoomManifest_and_refusal_disjoint
       ((hf.2 _ List.mem_cons_self mappedComputeCapCleanRoom).mp hok)
       (.computeBudgetExceeded (by decide))⟩
+
+theorem cleanRoom_compare_dot_slash_alias_separation :
+    BlindArdaSpec.StagingContract.ValidCleanRoomStage
+        { BlindArdaSpec.StagingContract.sampleCleanStage with
+          declaredRequiredPaths := ["./remit.md", "src/core.lean", "evidence/runs.json"]
+          freezeManifest :=
+            [ ⟨"./remit.md", .narrativeDoc, BlindArdaSpec.StagingContract.stageHash1⟩,
+              ⟨"src/core.lean", .sourceCode, BlindArdaSpec.StagingContract.stageHash2⟩,
+              ⟨"evidence/runs.json", .primaryEvidence, BlindArdaSpec.StagingContract.stageHash3⟩ ]
+          stagedFiles :=
+            [ ⟨"./remit.md", .narrativeDoc, BlindArdaSpec.StagingContract.stageHash1,
+                "Target != arda. Pre-registered protocol with matched budget parity."⟩,
+              ⟨"src/core.lean", .sourceCode, BlindArdaSpec.StagingContract.stageHash2,
+                "def check (b : Bool) : Bool := !b"⟩,
+              ⟨"evidence/runs.json", .primaryEvidence, BlindArdaSpec.StagingContract.stageHash3,
+                "{\"run_id\":\"run-01\",\"elapsed_ms\":125000}"⟩ ] } ∧
+      ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+        f mappedDotSlashCleanRoom ≠ .admitted :=
+  ⟨by decide, fun _ hf hok =>
+    validCleanRoomManifest_and_refusal_disjoint
+      ((hf.2 _ List.mem_cons_self mappedDotSlashCleanRoom).mp hok)
+      (.unsafeExpectedPath
+        (f := ⟨"./remit.md", .narrativeDoc, sampleSha256⟩)
+        (by decide) (not_safeRelativePath_of_bool (by decide)))⟩
 
 end CleanRoomComparison
 

@@ -135,6 +135,7 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``outcome_compare_dropped_falsified_sibling
       , ``outcome_compare_parameter_retuning_discovery
       , ``outcome_compare_paused_cannot_handoff
+      , ``outcome_compare_non_canonical_target_separation
       , ``validateCampaignOutcome_not_o5_eq
       , ``validateCampaignOutcome_verdicts
       , ``validateCampaignOutcome_oPair_whole
@@ -147,6 +148,7 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateCampaignOutcome_disqualifying_preempts_handoff
       , ``validateCampaignOutcome_discovery_requires_two_referees
       , ``validateCampaignOutcome_refuses_self_improvement
+      , ``validateCampaignOutcome_refuses_non_canonical_target
       , ``validateCampaignOutcome_refuses_role_overlap
       , ``validateCampaignOutcome_refuses_paused_or_halted
       , ``validateCampaignOutcome_refuses_failed_holdout_discovery
@@ -169,6 +171,7 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``cleanRoom_compare_public_raw_holdout_refused
       , ``cleanRoom_compare_unitemized_compute_gap_refused
       , ``cleanRoom_compare_compute_cap_refused
+      , ``cleanRoom_compare_dot_slash_alias_separation
       , ``validateCleanRoom_not_o5_eq
       , ``validateCleanRoom_verdicts
       , ``validateCleanRoom_oPair_whole
@@ -186,6 +189,7 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateCleanRoom_refuses_artifact_integrity_mismatch
       , ``validateCleanRoom_refuses_compute_ledger_mismatch
       , ``validateCleanRoom_refuses_compute_budget_exceeded
+      , ``validateCleanRoom_refuses_unsafe_path
       , ``validateCleanRoom_refuses_unsafe_path_bypasses
       , ``validateCleanRoom_meets, ``validateCleanRoom_fulfilled, ``validateCleanRoom_refines ]) ]
 

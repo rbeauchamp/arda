@@ -254,6 +254,7 @@ inductive PriorArtError where
 
 inductive OutcomeGovernanceError where
   | blankTargetProject
+  | invalidTargetProject
   | targetSelfImprovement
   | campaignNotActive (state : CampaignState)
   | integrityViolationPresent
@@ -302,13 +303,6 @@ inductive CleanRoomError where
   | duplicateComputeRunId (runId : String)
   | computeLedgerMismatch (itemizedMs : Nat) (rawMs : Nat)
   | computeBudgetExceeded (actualMs : Nat) (capMs : Nat)
-  deriving @[expose] DecidableEq, @[expose] Repr
-
-inductive RefusalReason where
-  | seed (err : SeedError)
-  | priorArt (err : PriorArtError)
-  | outcome (err : OutcomeError)
-  | cleanRoom (err : CleanRoomError)
   deriving @[expose] DecidableEq, @[expose] Repr
 
 inductive CheckVerdict (ε : Type) where

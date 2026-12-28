@@ -17,7 +17,8 @@ def localPathMarkers : List String :=
   , "C:\\"
   , "C:/"
   , "D:\\"
-  , ":\\Users\\" ]
+  , ":\\Users\\"
+  , ":/Users/" ]
 
 def antiAnchoringMarkers : List String :=
   [ "breakthrough"
@@ -60,17 +61,20 @@ def isInfixChars (needle : List Char) : List Char → Bool
 def containsMarkerCI (marker text : String) : Bool :=
   isInfixChars (marker.toList.map Char.toLower) (text.toList.map Char.toLower)
 
+def isSafePathChar (c : Char) : Bool :=
+  32 ≤ c.toNat && c.toNat ≤ 126 && c != '/' && c != ':' && c != '\\'
+
+def isSafePathSegment (seg : List Char) : Bool :=
+  !seg.isEmpty &&
+  seg != ['.'] &&
+  seg != ['.', '.'] &&
+  (seg.head?.map (!·.isWhitespace)).getD false &&
+  (seg.reverse.head?.map (!·.isWhitespace)).getD false &&
+  seg.all isSafePathChar
+
 def isSafeRelativePath (p : String) : Bool :=
-  let cs := p.toList
-  hasNonWhitespace p &&
-  cs.all (fun c => 32 ≤ c.toNat && c.toNat != 127) &&
-  (cs.head?.map (!·.isWhitespace)).getD true &&
-  (cs.reverse.head?.map (!·.isWhitespace)).getD true &&
-  cs.head? != some '/' &&
-  !cs.contains ':' &&
-  !containsMarkerCI ".." p &&
-  !containsMarkerCI "\\" p &&
-  localPathMarkers.all fun mk => !containsMarkerCI mk p
+  let segs := splitSlash p.toList
+  !segs.isEmpty && segs.all isSafePathSegment
 
 def isAllowedArtifactKind : StageKind → ArtifactKind → Bool
   | _, .investigatorScratch => false

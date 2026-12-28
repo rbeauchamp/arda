@@ -44,7 +44,6 @@ deriving instance LeanIntent.HasCode for Arda.OutcomeGovernanceError
 deriving instance LeanIntent.HasCode for Arda.OutcomeClaimError
 deriving instance LeanIntent.HasCode for Arda.OutcomeError
 deriving instance LeanIntent.HasCode for Arda.CleanRoomError
-deriving instance LeanIntent.HasCode for Arda.RefusalReason
 deriving instance LeanIntent.HasCode for Arda.CheckVerdict
 deriving instance LeanIntent.HasCode for Arda.AdmissionResult
 

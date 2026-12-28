@@ -28,38 +28,41 @@ def IsLowerHexChar (c : Char) : Prop :=
 def IsSha256Hex (s : String) : Prop :=
   s.toList.length = 64 ∧ ∀ c ∈ s.toList, IsLowerHexChar c
 
-def dropLeadingWs : List Char → List Char
-  | c :: rest => if c.isWhitespace then dropLeadingWs rest else c :: rest
-  | [] => []
+def splitSlash : List Char → List (List Char)
+  | [] => [[]]
+  | c :: rest =>
+    if c == '/' then
+      [] :: splitSlash rest
+    else
+      match splitSlash rest with
+      | [] => [[c]]
+      | seg :: segs => (c :: seg) :: segs
 
-def dropLeadingSlash : List Char → List Char
-  | '/' :: rest => dropLeadingSlash rest
-  | cs => cs
+def IsTargetSlugChar (c : Char) : Prop :=
+  ('a' ≤ c ∧ c ≤ 'z') ∨
+  ('A' ≤ c ∧ c ≤ 'Z') ∨
+  ('0' ≤ c ∧ c ≤ '9') ∨
+  c = '.' ∨ c = '_' ∨ c = '-'
 
-def stripTrailingDotGit (cs : List Char) : List Char :=
-  match cs.reverse with
-  | 't' :: 'i' :: 'g' :: '.' :: rest => rest.reverse
-  | _ => cs
+def EndsWithDotGitCI (seg : List Char) : Prop :=
+  ∃ rest, (seg.map Char.toLower).reverse = 't' :: 'i' :: 'g' :: '.' :: rest
 
-def normLowerChars (s : String) : List Char :=
-  let trimmed := (dropLeadingWs (dropLeadingWs s.toList).reverse).reverse.map Char.toLower
-  let noSlash := (dropLeadingSlash trimmed.reverse).reverse
-  let noGit := stripTrailingDotGit noSlash
-  (dropLeadingSlash noGit.reverse).reverse
+def ValidTargetSegment (seg : List Char) : Prop :=
+  seg ≠ [] ∧
+  seg ≠ ['.'] ∧
+  seg ≠ ['.', '.'] ∧
+  ¬ EndsWithDotGitCI seg ∧
+  ∀ c ∈ seg, IsTargetSlugChar c
 
-def ardaTargetSpellings : List (List Char) :=
-  [ "arda".toList
-  , "rbeauchamp/arda".toList
-  , "github.com/rbeauchamp/arda".toList
-  , "https://github.com/rbeauchamp/arda".toList
-  , "http://github.com/rbeauchamp/arda".toList
-  , "git@github.com:rbeauchamp/arda".toList
-  , "ssh://git@github.com/rbeauchamp/arda".toList
-  , "ssh://git@github.com:rbeauchamp/arda".toList
-  , "git://github.com/rbeauchamp/arda".toList ]
+def ValidCanonicalTarget (s : String) : Prop :=
+  match splitSlash s.toList with
+  | [slug] => ValidTargetSegment slug
+  | [owner, repo] => ValidTargetSegment owner ∧ ValidTargetSegment repo
+  | _ => False
 
 def IsArdaTarget (s : String) : Prop :=
-  normLowerChars s ∈ ardaTargetSpellings
+  s.toList.map Char.toLower = "arda".toList ∨
+  s.toList.map Char.toLower = "rbeauchamp/arda".toList
 
 def priorArtRank : PriorArtState → Nat
   | .unread => 0
@@ -77,7 +80,8 @@ def localPathMarkers : List String :=
   , "C:\\"
   , "C:/"
   , "D:\\"
-  , ":\\Users\\" ]
+  , ":\\Users\\"
+  , ":/Users/" ]
 
 def antiAnchoringMarkers : List String :=
   [ "breakthrough"
@@ -111,16 +115,20 @@ def antiAnchoringMarkers : List String :=
 def ContainsMarker (marker text : String) : Prop :=
   marker.toList.map Char.toLower <:+: text.toList.map Char.toLower
 
+def IsSafePathChar (c : Char) : Prop :=
+  32 ≤ c.toNat ∧ c.toNat ≤ 126 ∧ c ≠ '/' ∧ c ≠ ':' ∧ c ≠ '\\'
+
+def SafePathSegment (seg : List Char) : Prop :=
+  seg ≠ [] ∧
+  seg ≠ ['.'] ∧
+  seg ≠ ['.', '.'] ∧
+  (∀ c, seg.head? = some c → c.isWhitespace = false) ∧
+  (∀ c, seg.reverse.head? = some c → c.isWhitespace = false) ∧
+  ∀ c ∈ seg, IsSafePathChar c
+
 def SafeRelativePath (p : String) : Prop :=
-  HasNonWhitespace p ∧
-  (∀ c ∈ p.toList, 32 ≤ c.toNat ∧ c.toNat ≠ 127) ∧
-  (∀ c, p.toList.head? = some c → c.isWhitespace = false) ∧
-  (∀ c, p.toList.reverse.head? = some c → c.isWhitespace = false) ∧
-  p.toList.head? ≠ some '/' ∧
-  ':' ∉ p.toList ∧
-  ¬ ContainsMarker ".." p ∧
-  ¬ ContainsMarker "\\" p ∧
-  ∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk p
+  let segs := splitSlash p.toList
+  segs ≠ [] ∧ ∀ seg ∈ segs, SafePathSegment seg
 
 def AllowedArtifactKind : StageKind → ArtifactKind → Prop
   | _, .investigatorScratch => False
@@ -354,7 +362,7 @@ def ValidDiscoveryConfirmation (p : CampaignOutcomeProposal) : Prop :=
       .machineChecked ∈ p.claim.epistemicStatuses
 
 def ValidCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
-  HasNonWhitespace p.governance.targetProject ∧
+  ValidCanonicalTarget p.governance.targetProject ∧
   ¬ IsArdaTarget p.governance.targetProject ∧
   p.governance.campaignState = .active ∧
   p.governance.integrityViolationDetected = false ∧
@@ -400,6 +408,9 @@ inductive OutcomeRefusal (p : CampaignOutcomeProposal) : OutcomeError → Prop w
   | blankTargetProject :
       ¬ HasNonWhitespace p.governance.targetProject →
       OutcomeRefusal p (.governance .blankTargetProject)
+  | invalidTargetProject :
+      ¬ ValidCanonicalTarget p.governance.targetProject →
+      OutcomeRefusal p (.governance .invalidTargetProject)
   | targetSelfImprovement :
       IsArdaTarget p.governance.targetProject →
       OutcomeRefusal p (.governance .targetSelfImprovement)

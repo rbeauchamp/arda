@@ -176,42 +176,210 @@ theorem healthy_nonBlankText_iff (s : String) :
 theorem healthy_sha256Digest_iff (s : String) :
     Healthy.sha256Digest s ↔ Records.IsSha256Hex s := Iff.rfl
 
-theorem healthy_stripLeadingWs_eq (cs : List Char) :
-    Healthy.stripLeadingWs cs = Records.dropLeadingWs cs := by
-  induction cs with
-  | nil => rfl
-  | cons c rest ih => simp [Healthy.stripLeadingWs, Records.dropLeadingWs, ih]
-
-theorem healthy_stripLeadingSlash_eq (cs : List Char) :
-    Healthy.stripLeadingSlash cs = Records.dropLeadingSlash cs := by
+theorem healthy_splitSlashSegments_eq (cs : List Char) :
+    Healthy.splitSlashSegments cs = Records.splitSlash cs := by
   induction cs with
   | nil => rfl
   | cons c rest ih =>
-    by_cases hc : c = '/'
-    · subst hc; simp [Healthy.stripLeadingSlash, Records.dropLeadingSlash, ih]
-    · have h1 : Healthy.stripLeadingSlash (c :: rest) = c :: rest := by
-        conv => lhs; unfold Healthy.stripLeadingSlash
-        split <;> rename_i heq
-        · exfalso; exact hc (List.cons.inj heq).1
-        · rfl
-      have h2 : Records.dropLeadingSlash (c :: rest) = c :: rest := by
-        conv => lhs; unfold Records.dropLeadingSlash
-        split <;> rename_i heq
-        · exfalso; exact hc (List.cons.inj heq).1
-        · rfl
-      rw [h1, h2]
+    simp only [Healthy.splitSlashSegments, Records.splitSlash, ih]
+    cases Records.splitSlash rest <;> rfl
 
-theorem healthy_dropTrailingDotGit_eq (cs : List Char) :
-    Healthy.dropTrailingDotGit cs = Records.stripTrailingDotGit cs := by
-  unfold Healthy.dropTrailingDotGit Records.stripTrailingDotGit
-  cases cs.reverse <;> rfl
+theorem healthy_targetSlugChar_iff (c : Char) :
+    Healthy.targetSlugChar c ↔ Records.IsTargetSlugChar c := Iff.rfl
+
+theorem healthy_hasDotGitSuffixCI_iff (seg : List Char) :
+    Healthy.hasDotGitSuffixCI seg ↔ Records.EndsWithDotGitCI seg := Iff.rfl
+
+theorem healthy_canonicalTargetSegment_iff (seg : List Char) :
+    Healthy.canonicalTargetSegment seg ↔ Records.ValidTargetSegment seg := Iff.rfl
+
+theorem healthy_canonicalExternalTarget_iff (s : String) :
+    Healthy.canonicalExternalTarget s ↔ Records.ValidCanonicalTarget s := by
+  unfold Healthy.canonicalExternalTarget Records.ValidCanonicalTarget
+  rw [healthy_splitSlashSegments_eq]
+  cases Records.splitSlash s.toList with
+  | nil => exact Iff.rfl
+  | cons a rest =>
+    cases rest with
+    | nil => exact healthy_canonicalTargetSegment_iff a
+    | cons b rest' =>
+      cases rest' with
+      | nil =>
+        simp only [healthy_canonicalTargetSegment_iff]
+      | cons _ _ => exact Iff.rfl
 
 theorem healthy_isSelfTargetArda_iff (s : String) :
-    Healthy.isSelfTargetArda s ↔ Records.IsArdaTarget s := by
-  simp [Healthy.isSelfTargetArda, Records.IsArdaTarget,
-    Healthy.canonicalLowerChars, Records.normLowerChars,
-    Healthy.forbiddenSelfTargets, Records.ardaTargetSpellings,
-    healthy_stripLeadingWs_eq, healthy_stripLeadingSlash_eq, healthy_dropTrailingDotGit_eq]
+    Healthy.isSelfTargetArda s ↔ Records.IsArdaTarget s := Iff.rfl
+
+theorem mem_of_mem_splitSlash {cs seg : List Char} {c : Char}
+    (hseg : seg ∈ Records.splitSlash cs) (hc : c ∈ seg) : c ∈ cs := by
+  induction cs generalizing seg with
+  | nil =>
+    simp only [Records.splitSlash, List.mem_singleton] at hseg
+    subst hseg
+    cases hc
+  | cons x rest ih =>
+    unfold Records.splitSlash at hseg
+    cases hxb : (x == '/') with
+    | true =>
+      simp only [hxb, ↓reduceIte, List.mem_cons] at hseg
+      rcases hseg with rfl | hmem
+      · cases hc
+      · exact List.mem_cons_of_mem x (ih hmem hc)
+    | false =>
+      simp only [hxb, Bool.false_eq_true, ↓reduceIte] at hseg
+      cases hsp : Records.splitSlash rest with
+      | nil =>
+        rw [hsp] at hseg
+        simp only [List.mem_singleton] at hseg
+        subst hseg
+        simp only [List.mem_singleton] at hc
+        subst hc
+        exact List.mem_cons_self
+      | cons s ss =>
+        rw [hsp] at hseg
+        simp only [List.mem_cons] at hseg
+        rcases hseg with rfl | hmem
+        · rcases List.mem_cons.mp hc with rfl | hcs
+          · exact List.mem_cons_self
+          · exact List.mem_cons_of_mem x (ih (hsp ▸ List.mem_cons_self) hcs)
+        · exact List.mem_cons_of_mem x (ih (hsp ▸ List.mem_cons_of_mem s hmem) hc)
+
+theorem hasNonWhitespace_of_targetSlugChar {c : Char} (hc : IsTargetSlugChar c) :
+    c.isWhitespace = false ∧ 32 ≤ c.toNat ∧ c.toNat ≠ 127 := by
+  have hbounds : 45 ≤ c.toNat ∧ c.toNat ≤ 122 := by
+    rcases hc with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | rfl | rfl | rfl
+    · exact ⟨Nat.le_trans (by decide) h1, Nat.le_trans h2 (by decide)⟩
+    · exact ⟨Nat.le_trans (by decide) h1, Nat.le_trans h2 (by decide)⟩
+    · exact ⟨Nat.le_trans (by decide) h1, Nat.le_trans h2 (by decide)⟩
+    · decide
+    · decide
+    · decide
+  refine ⟨?_, by omega, by omega⟩
+  have hws : ∀ ch : Char, ch.isWhitespace = true → ch.toNat < 45 := by
+    intro ch h
+    unfold Char.isWhitespace at h
+    simp only [Bool.or_eq_true, decide_eq_true_eq] at h
+    rcases h with ((rfl | rfl) | rfl) | rfl <;> decide
+  cases hb : c.isWhitespace with
+  | false => rfl
+  | true =>
+    have hlt := hws c hb
+    omega
+
+theorem hasNonWhitespace_of_validCanonicalTarget {s : String}
+    (h : ValidCanonicalTarget s) : HasNonWhitespace s := by
+  unfold ValidCanonicalTarget at h
+  cases hsp : Records.splitSlash s.toList with
+  | nil => rw [hsp] at h; exact False.elim h
+  | cons a rest =>
+    cases rest with
+    | nil =>
+      rw [hsp] at h
+      cases ha : a with
+      | nil => exact absurd ha h.1
+      | cons c cs =>
+        have hcmem : c ∈ s.toList :=
+          mem_of_mem_splitSlash (hsp ▸ List.mem_cons_self) (ha ▸ List.mem_cons_self)
+        have hcslug : IsTargetSlugChar c := h.2.2.2.2 c (ha ▸ List.mem_cons_self)
+        exact ⟨c, hcmem, hasNonWhitespace_of_targetSlugChar hcslug⟩
+    | cons b rest' =>
+      cases rest' with
+      | nil =>
+        rw [hsp] at h
+        cases ha : a with
+        | nil => exact absurd ha h.1.1
+        | cons c cs =>
+          have hcmem : c ∈ s.toList :=
+            mem_of_mem_splitSlash (hsp ▸ List.mem_cons_self) (ha ▸ List.mem_cons_self)
+          have hcslug : IsTargetSlugChar c := h.1.2.2.2.2 c (ha ▸ List.mem_cons_self)
+          exact ⟨c, hcmem, hasNonWhitespace_of_targetSlugChar hcslug⟩
+      | cons _ _ => rw [hsp] at h; exact False.elim h
+
+def isTargetSlugCharBool (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') ||
+  ('A' ≤ c && c ≤ 'Z') ||
+  ('0' ≤ c && c ≤ '9') ||
+  c == '.' || c == '_' || c == '-'
+
+def endsWithDotGitCIBool (seg : List Char) : Bool :=
+  match (seg.map Char.toLower).reverse with
+  | c1 :: c2 :: c3 :: c4 :: _ => c1 == 't' && c2 == 'i' && c3 == 'g' && c4 == '.'
+  | _ => false
+
+def isTargetSlugSegmentBool (seg : List Char) : Bool :=
+  !seg.isEmpty &&
+  seg != ['.'] &&
+  seg != ['.', '.'] &&
+  !endsWithDotGitCIBool seg &&
+  seg.all isTargetSlugCharBool
+
+def isCanonicalTargetBool (s : String) : Bool :=
+  match Records.splitSlash s.toList with
+  | [slug] => isTargetSlugSegmentBool slug
+  | [owner, repo] => isTargetSlugSegmentBool owner && isTargetSlugSegmentBool repo
+  | _ => false
+
+theorem isTargetSlugCharBool_eq_true_iff (c : Char) :
+    isTargetSlugCharBool c = true ↔ IsTargetSlugChar c := by
+  unfold isTargetSlugCharBool IsTargetSlugChar
+  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, or_assoc]
+
+theorem endsWithDotGitCIBool_eq_true_iff (seg : List Char) :
+    endsWithDotGitCIBool seg = true ↔ EndsWithDotGitCI seg := by
+  unfold endsWithDotGitCIBool EndsWithDotGitCI
+  cases (seg.map Char.toLower).reverse with
+  | nil => simp
+  | cons c1 r1 =>
+    cases r1 with
+    | nil => simp
+    | cons c2 r2 =>
+      cases r2 with
+      | nil => simp
+      | cons c3 r3 =>
+        cases r3 with
+        | nil => simp
+        | cons c4 r4 =>
+          simp [Bool.and_eq_true, beq_iff_eq, and_assoc]
+
+theorem isTargetSlugSegmentBool_eq_true_iff (seg : List Char) :
+    isTargetSlugSegmentBool seg = true ↔ ValidTargetSegment seg := by
+  unfold isTargetSlugSegmentBool ValidTargetSegment
+  cases seg with
+  | nil => simp
+  | cons c cs =>
+    simp only [List.isEmpty_cons, Bool.not_false, Bool.true_and, Bool.and_eq_true,
+      bne_iff_ne, ne_eq, Bool.not_eq_true', List.all_eq_true, isTargetSlugCharBool_eq_true_iff,
+      List.cons_ne_nil, not_false_eq_true, true_and]
+    have hgit : endsWithDotGitCIBool (c :: cs) = false ↔ ¬ EndsWithDotGitCI (c :: cs) := by
+      rw [← endsWithDotGitCIBool_eq_true_iff]
+      cases endsWithDotGitCIBool (c :: cs) <;> simp
+    rw [hgit]
+    simp only [and_assoc]
+
+theorem isCanonicalTargetBool_eq_true_iff (s : String) :
+    isCanonicalTargetBool s = true ↔ ValidCanonicalTarget s := by
+  unfold isCanonicalTargetBool ValidCanonicalTarget
+  cases Records.splitSlash s.toList with
+  | nil => simp
+  | cons a rest =>
+    cases rest with
+    | nil => exact isTargetSlugSegmentBool_eq_true_iff a
+    | cons b rest' =>
+      cases rest' with
+      | nil => simp [Bool.and_eq_true, isTargetSlugSegmentBool_eq_true_iff]
+      | cons _ _ => simp
+
+theorem validCanonicalTarget_of_bool {s : String} (h : isCanonicalTargetBool s = true) :
+    ValidCanonicalTarget s :=
+  (isCanonicalTargetBool_eq_true_iff s).mp h
+
+theorem not_validCanonicalTarget_of_bool {s : String} (h : isCanonicalTargetBool s = false) :
+    ¬ ValidCanonicalTarget s := by
+  intro hv
+  have ht := (isCanonicalTargetBool_eq_true_iff s).mpr hv
+  rw [h] at ht
+  cases ht
 
 theorem healthy_readingRank_eq (st : PriorArtState) :
     Healthy.readingRank st = Records.priorArtRank st := by
@@ -234,10 +402,75 @@ theorem healthy_disallowedStatusFor_iff (o : OutcomeKind) (s : EpistemicStatus) 
     Healthy.disallowedStatusFor o s ↔ Records.ForbiddenStatusFor o s := by
   cases o <;> exact Iff.rfl
 
+theorem healthy_safePathChar_iff (c : Char) :
+    Healthy.safePathChar c ↔ Records.IsSafePathChar c := Iff.rfl
+
+theorem healthy_safePathSegment_iff (seg : List Char) :
+    Healthy.safePathSegment seg ↔ Records.SafePathSegment seg := Iff.rfl
+
 theorem healthy_safeRelativePath_iff (p : String) :
     Healthy.safeRelativePath p ↔ Records.SafeRelativePath p := by
-  simp only [Healthy.safeRelativePath, Records.SafeRelativePath, healthy_nonBlankText_iff,
-    healthy_containsTokenCI_iff, Healthy.forbiddenLocalPathTokens, Records.localPathMarkers]
+  unfold Healthy.safeRelativePath Records.SafeRelativePath
+  dsimp only
+  rw [healthy_splitSlashSegments_eq]
+  simp only [healthy_safePathSegment_iff]
+
+def isSafePathCharBool (c : Char) : Bool :=
+  32 ≤ c.toNat && c.toNat ≤ 126 && c != '/' && c != ':' && c != '\\'
+
+def isSafePathSegmentBool (seg : List Char) : Bool :=
+  !seg.isEmpty &&
+  seg != ['.'] &&
+  seg != ['.', '.'] &&
+  (seg.head?.map (!·.isWhitespace)).getD false &&
+  (seg.reverse.head?.map (!·.isWhitespace)).getD false &&
+  seg.all isSafePathCharBool
+
+def isSafeRelativePathBool (p : String) : Bool :=
+  let segs := Records.splitSlash p.toList
+  !segs.isEmpty && segs.all isSafePathSegmentBool
+
+theorem isSafePathCharBool_eq_true_iff (c : Char) :
+    isSafePathCharBool c = true ↔ IsSafePathChar c := by
+  unfold isSafePathCharBool IsSafePathChar
+  simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, and_assoc]
+
+theorem isSafePathSegmentBool_eq_true_iff (seg : List Char) :
+    isSafePathSegmentBool seg = true ↔ SafePathSegment seg := by
+  unfold isSafePathSegmentBool SafePathSegment
+  cases seg with
+  | nil => simp
+  | cons c cs =>
+    simp only [List.isEmpty_cons, Bool.not_false, Bool.true_and, Bool.and_eq_true,
+      bne_iff_ne, ne_eq, List.head?_cons, Option.map_some, Option.getD_some,
+      Bool.not_eq_true', List.all_eq_true, isSafePathCharBool_eq_true_iff,
+      List.cons_ne_nil, not_false_eq_true, true_and, Option.some.injEq, forall_eq']
+    have hrev : ((c :: cs).reverse.head?.map fun x => !x.isWhitespace).getD false = true ↔
+        ∀ x, (c :: cs).reverse.head? = some x → x.isWhitespace = false := by
+      cases h : (c :: cs).reverse with
+      | nil =>
+        have hlen : (c :: cs).reverse.length = 0 := by rw [h]; rfl
+        simp at hlen
+      | cons last rest => simp
+    rw [hrev]
+    simp only [and_assoc]
+
+theorem isSafeRelativePathBool_eq_true_iff (p : String) :
+    isSafeRelativePathBool p = true ↔ SafeRelativePath p := by
+  unfold isSafeRelativePathBool SafeRelativePath
+  dsimp only
+  cases Records.splitSlash p.toList <;> simp [isSafePathSegmentBool_eq_true_iff]
+
+theorem safeRelativePath_of_bool {p : String} (h : isSafeRelativePathBool p = true) :
+    SafeRelativePath p :=
+  (isSafeRelativePathBool_eq_true_iff p).mp h
+
+theorem not_safeRelativePath_of_bool {p : String} (h : isSafeRelativePathBool p = false) :
+    ¬ SafeRelativePath p := by
+  intro hv
+  have ht := (isSafeRelativePathBool_eq_true_iff p).mpr hv
+  rw [h] at ht
+  cases ht
 
 theorem healthy_allowedArtifactKind_iff (sk : StageKind) (ak : ArtifactKind) :
     Healthy.allowedArtifactKind sk ak ↔ Records.AllowedArtifactKind sk ak := by
@@ -1337,18 +1570,20 @@ section CampaignOutcomeAdequacy
 theorem validCampaignOutcome_iff_healthy (p : CampaignOutcomeProposal) :
     ValidCampaignOutcome p ↔ HealthyCampaignOutcome p := by
   simp only [ValidCampaignOutcome, HealthyCampaignOutcome, ValidDiscoveryConfirmation,
-    acceptedFinalPacketReviews, healthy_nonBlankText_iff, healthy_isSelfTargetArda_iff,
-    healthy_minRefereesFor_eq, healthy_disallowedStatusFor_iff, healthy_supportingStatusFor_iff]
+    acceptedFinalPacketReviews, healthy_nonBlankText_iff, healthy_canonicalExternalTarget_iff,
+    healthy_isSelfTargetArda_iff, healthy_minRefereesFor_eq, healthy_disallowedStatusFor_iff,
+    healthy_supportingStatusFor_iff]
   exact Iff.rfl
 
 theorem outcomeRefusal_classified (p : CampaignOutcomeProposal) (err : OutcomeError)
     (h : OutcomeRefusal p err) : ¬ HealthyCampaignOutcome p := by
   intro hh
   have hv := (validCampaignOutcome_iff_healthy p).mpr hh
-  obtain ⟨htnb, htself, hact, hinteg, hanb, haauth, hainv, hadisj, hfpnb, hrnb, hrasgn, hrnodup,
+  obtain ⟨htcan, htself, hact, hinteg, hanb, haauth, hainv, hadisj, hfpnb, hrnb, hrasgn, hrnodup,
     hrnoDisq, hrdefs, hracc, hrres, hrmin, hepne, hepforb, hepqual, hsib, hrepro, hdisc, hobs, hbase⟩ := hv
   cases h with
-  | blankTargetProject hnb => exact hnb htnb
+  | blankTargetProject hnb => exact hnb (hasNonWhitespace_of_validCanonicalTarget htcan)
+  | invalidTargetProject hinv => exact hinv htcan
   | targetSelfImprovement hs => exact htself hs
   | campaignNotActive hne => exact hne hact
   | integrityViolationPresent hi => rw [hi] at hinteg; cases hinteg
@@ -1424,7 +1659,9 @@ theorem validCampaignOutcome_and_refusal_disjoint {p : CampaignOutcomeProposal} 
 
 theorem validCampaignOutcome_total (p : CampaignOutcomeProposal) :
     ValidCampaignOutcome p ∨ ∃ err, OutcomeRefusal p err := by
-  by_cases htnb : HasNonWhitespace p.governance.targetProject
+  by_cases htnb : ¬ HasNonWhitespace p.governance.targetProject
+  · exact .inr ⟨_, .blankTargetProject htnb⟩
+  by_cases htcan : ValidCanonicalTarget p.governance.targetProject
   · by_cases htself : IsArdaTarget p.governance.targetProject
     · exact .inr ⟨_, .targetSelfImprovement htself⟩
     by_cases hact : p.governance.campaignState = .active
@@ -1472,7 +1709,7 @@ theorem validCampaignOutcome_total (p : CampaignOutcomeProposal) :
                                                         p.confirmation.hasFairRivalSteelman = true
                                                     · by_cases hfail : p.confirmation.holdoutState ≠ .spentFailed
                                                       · by_cases hconf : ValidDiscoveryConfirmation p
-                                                        · exact .inl ⟨htnb, htself, hact, hinteg, hanb, haauth, hainv, hadisj,
+                                                        · exact .inl ⟨htcan, htself, hact, hinteg, hanb, haauth, hainv, hadisj,
                                                             hfpnb, hrnb, hrasgn, hrnodup, hrnoDisq, hrdefs, hracc, hrres, hrmin,
                                                             hepne, hepforb, hepqual, hsib, hrepro,
                                                             (fun _ => ⟨hnov, hfr, hunr, hriv, hfail, hconf⟩),
@@ -1488,7 +1725,7 @@ theorem validCampaignOutcome_total (p : CampaignOutcomeProposal) :
                                             | provedObstructionOrNegativeLesson =>
                                               by_cases hdiag : ∃ diag, p.grounding.primaryCausalDiagnosis = some diag ∧
                                                     HasNonWhitespace diag
-                                              · exact .inl ⟨htnb, htself, hact, hinteg, hanb, haauth, hainv, hadisj,
+                                              · exact .inl ⟨htcan, htself, hact, hinteg, hanb, haauth, hainv, hadisj,
                                                   hfpnb, hrnb, hrasgn, hrnodup, hrnoDisq, hrdefs, hracc, hrres, hrmin,
                                                   hepne, hepforb, hepqual, hsib, hrepro,
                                                   (fun h => by rw [hout] at h; cases h),
@@ -1499,7 +1736,7 @@ theorem validCampaignOutcome_total (p : CampaignOutcomeProposal) :
                                             | verifiedPriorArtBaseline =>
                                               by_cases hnov : p.claim.noveltyClass = .priorArtAdaptation
                                               · by_cases hrv : p.grounding.readVerifiedPriorArtCount ≥ 1
-                                                · exact .inl ⟨htnb, htself, hact, hinteg, hanb, haauth, hainv, hadisj,
+                                                · exact .inl ⟨htcan, htself, hact, hinteg, hanb, haauth, hainv, hadisj,
                                                     hfpnb, hrnb, hrasgn, hrnodup, hrnoDisq, hrdefs, hracc, hrres, hrmin,
                                                     hepne, hepforb, hepqual, hsib, hrepro,
                                                     (fun h => by rw [hout] at h; cases h),
@@ -1575,7 +1812,7 @@ theorem validCampaignOutcome_total (p : CampaignOutcomeProposal) :
           · exact absurd hb hinteg
           · rfl)⟩
     · exact .inr ⟨_, .campaignNotActive hact⟩
-  · exact .inr ⟨_, .blankTargetProject htnb⟩
+  · exact .inr ⟨_, .invalidTargetProject htcan⟩
 
 def sampleValidDiscovery : CampaignOutcomeProposal where
   governance :=
@@ -1685,7 +1922,7 @@ def sampleBadOutcomeTwoDefects : CampaignOutcomeProposal :=
     claim := { sampleValidDiscovery.claim with reproductionSpec := "" } }
 
 theorem sampleValidDiscovery_valid : ValidCampaignOutcome sampleValidDiscovery := by
-  refine ⟨⟨'r', by decide, by decide⟩, by unfold IsArdaTarget; decide, rfl, rfl, ?_, ?_, ?_, ?_,
+  refine ⟨validCanonicalTarget_of_bool (by decide), by unfold IsArdaTarget; decide, rfl, rfl, ?_, ?_, ?_, ?_,
     ⟨'p', by decide, by decide⟩, ?_, ?_, by decide, ?_, ?_, ?_, ?_, by decide, by decide, ?_, ?_,
     ?_, ⟨'l', by decide, by decide⟩, ?_, (fun h => by cases h), (fun h => by cases h)⟩
   · intro a ha
@@ -1741,7 +1978,7 @@ theorem sampleValidDiscovery_valid : ValidCampaignOutcome sampleValidDiscovery :
     exact ⟨rfl, rfl, rfl, (fun _ => rfl), by decide, ⟨rfl, by decide⟩⟩
 
 theorem sampleValidObstruction_valid : ValidCampaignOutcome sampleValidObstruction := by
-  refine ⟨⟨'r', by decide, by decide⟩, by unfold IsArdaTarget; decide, rfl, rfl, ?_, ?_, ?_, ?_,
+  refine ⟨validCanonicalTarget_of_bool (by decide), by unfold IsArdaTarget; decide, rfl, rfl, ?_, ?_, ?_, ?_,
     ⟨'p', by decide, by decide⟩, ?_, ?_, by decide, ?_, ?_, ?_, ?_, by decide, by decide, ?_, ?_,
     ?_, ⟨'l', by decide, by decide⟩, (fun h => by cases h),
     (fun _ => ⟨"Counterexample k=7 falsifies bound.", rfl, ⟨'C', by decide, by decide⟩⟩),
@@ -1789,7 +2026,7 @@ theorem sampleValidObstruction_valid : ValidCampaignOutcome sampleValidObstructi
       "Counterexample k=7 falsifies bound.", rfl, ⟨'C', by decide, by decide⟩⟩
 
 theorem sampleValidBaseline_valid : ValidCampaignOutcome sampleValidBaseline := by
-  refine ⟨⟨'e', by decide, by decide⟩, by unfold IsArdaTarget; decide, rfl, rfl, ?_, ?_, ?_, ?_,
+  refine ⟨validCanonicalTarget_of_bool (by decide), by unfold IsArdaTarget; decide, rfl, rfl, ?_, ?_, ?_, ?_,
     ⟨'p', by decide, by decide⟩, ?_, ?_, by decide, ?_, ?_, ?_, ?_, by decide, by decide, ?_, ?_,
     ?_, ⟨'r', by decide, by decide⟩, (fun h => by cases h), (fun h => by cases h),
     (fun _ => ⟨rfl, by decide⟩)⟩
@@ -2132,6 +2369,14 @@ theorem validateCampaignOutcome_refuses_self_improvement :
     ((hf.2 _ List.mem_cons_self p out).mp hok).1
     (.targetSelfImprovement hs)
 
+theorem validateCampaignOutcome_refuses_non_canonical_target :
+    ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
+      ∀ p out, ¬ ValidCanonicalTarget p.governance.targetProject → f p ≠ .admitted out := by
+  intro f hf p out hinv hok
+  exact validCampaignOutcome_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self p out).mp hok).1
+    (.invalidTargetProject hinv)
+
 theorem validateCampaignOutcome_refuses_role_overlap :
     ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
       ∀ p a₁ a₂ out, a₁ ∈ p.governance.actors → a₂ ∈ p.governance.actors →
@@ -2180,21 +2425,30 @@ theorem validateCampaignOutcome_refuses_unresolved_prior_defect :
 theorem validateCampaignOutcome_refuses_arda_url_and_git_suffix :
     ∀ f : ValidateCampaignOutcomeFn, validateCampaignOutcomeRecord.Meets f →
       ∀ t, t ∈ [ "rbeauchamp/arda.git"
+               , "rbeauchamp/arda.GIT"
                , "rbeauchamp/arda/"
                , "https://github.com/rbeauchamp/arda"
+               , "https://www.github.com/rbeauchamp/arda"
                , "http://github.com/rbeauchamp/arda/"
                , "github.com/rbeauchamp/arda.git"
                , "git@github.com:rbeauchamp/arda.git"
-               , "ssh://git@github.com/rbeauchamp/arda.git" ] →
+               , "ssh://git@github.com/rbeauchamp/arda.git"
+               , "ssh://git@github.com:22/rbeauchamp/arda.git"
+               , "git+https://github.com/rbeauchamp/arda.git"
+               , "https://github.com/rbeauchamp/arda/tree/main"
+               , "/arda"
+               , "./arda"
+               , "rbeauchamp/arda\x00" ] →
         ∀ p out, p.governance.targetProject = t → f p ≠ .admitted out := by
   intro f hf t ht p out htp hok
-  have hself : IsArdaTarget p.governance.targetProject := by
+  have hinv : ¬ ValidCanonicalTarget p.governance.targetProject := by
     rw [htp]
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (unfold IsArdaTarget; decide)
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      exact not_validCanonicalTarget_of_bool (by decide)
   exact validCampaignOutcome_and_refusal_disjoint
     ((hf.2 _ List.mem_cons_self p out).mp hok).1
-    (.targetSelfImprovement hself)
+    (.invalidTargetProject hinv)
 
 end CampaignOutcomeAdequacy
 
@@ -2402,53 +2656,22 @@ theorem no_marker_in_list_of_all_false {mks : List String} {txt : String}
   have hall := List.all_eq_true.mp h mk hmk
   exact not_containsMarker_of_bool (by simpa using hall)
 
-theorem safeRelativePath_of_witness {p : String}
-    (hnb : HasNonWhitespace p)
-    (hctrl : p.toList.all (fun c => 32 ≤ c.toNat && c.toNat != 127) = true)
-    (hheadWs : (p.toList.head?.map (!·.isWhitespace)).getD true = true)
-    (hlastWs : (p.toList.reverse.head?.map (!·.isWhitespace)).getD true = true)
-    (hslash : p.toList.head? ≠ some '/')
-    (hcolon : ':' ∉ p.toList)
-    (hdot : isInfixBool ("..".toList.map Char.toLower) (p.toList.map Char.toLower) = false)
-    (hbs : isInfixBool ("\\".toList.map Char.toLower) (p.toList.map Char.toLower) = false)
-    (hloc : localPathMarkers.all (fun mk =>
-      !isInfixBool (mk.toList.map Char.toLower) (p.toList.map Char.toLower)) = true) :
-    SafeRelativePath p := by
-  refine ⟨hnb, ?_, ?_, ?_, hslash, hcolon, not_containsMarker_of_bool hdot,
-    not_containsMarker_of_bool hbs, no_marker_in_list_of_all_false hloc⟩
-  · intro c hc
-    have h := List.all_eq_true.mp hctrl c hc
-    simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at h
-    exact h
-  · intro c hc
-    rw [hc] at hheadWs
-    simpa using hheadWs
-  · intro c hc
-    rw [hc] at hlastWs
-    simpa using hlastWs
-
 theorem sampleValidCleanRoom_valid : ValidCleanRoomManifest sampleValidCleanRoom := by
   refine ⟨by decide, by decide, by decide, ?_, ?_, ?_, by decide, ?_, by decide, by decide, by decide⟩
   · intro f hf
     simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl
-    · exact ⟨safeRelativePath_of_witness ⟨'r', by decide, by decide⟩ (by decide) (by decide)
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-        sampleSha256_valid, trivial, by decide⟩
-    · exact ⟨safeRelativePath_of_witness ⟨'h', by decide, by decide⟩ (by decide) (by decide)
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-        sampleSha256Alt_valid, trivial, by decide⟩
+    · exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide⟩
+    · exact ⟨safeRelativePath_of_bool (by decide), sampleSha256Alt_valid, trivial, by decide⟩
   · intro a ha
     simp only [sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl
-    · refine ⟨safeRelativePath_of_witness ⟨'r', by decide, by decide⟩ (by decide) (by decide)
-          (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+    · refine ⟨safeRelativePath_of_bool (by decide),
         sampleSha256_valid, trivial, by decide,
         no_marker_in_list_of_all_false (by decide),
         (fun _ => ⟨by decide, no_marker_in_list_of_all_false (by decide)⟩),
         (fun h => by cases h)⟩
-    · refine ⟨safeRelativePath_of_witness ⟨'h', by decide, by decide⟩ (by decide) (by decide)
-          (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+    · refine ⟨safeRelativePath_of_bool (by decide),
         sampleSha256Alt_valid, trivial, by decide,
         no_marker_in_list_of_all_false (by decide),
         (fun h => by cases h),
@@ -2802,29 +3025,37 @@ theorem validateCleanRoom_refuses_compute_budget_exceeded :
     ((hf.2 _ List.mem_cons_self m).mp hok)
     (.computeBudgetExceeded hgt)
 
+theorem validateCleanRoom_refuses_unsafe_path :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m x, x ∈ m.expectedFrozenArtifacts → ¬ SafeRelativePath x.path → f m ≠ .admitted := by
+  intro f hf m x hx hunsafe hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.unsafeExpectedPath hx hunsafe)
+
 theorem validateCleanRoom_refuses_unsafe_path_bypasses :
     ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
       ∀ path, path ∈ [ " /etc/passwd"
                      , "remit.md\x00evil"
                      , "remit.md\n"
-                     , "D:/secret.txt" ] →
+                     , "D:/secret.txt"
+                     , "./remit.md"
+                     , "a/./remit.md"
+                     , "a//remit.md"
+                     , "."
+                     , ".."
+                     , "dir/"
+                     , "a/ b"
+                     , "a\\b"
+                     , "remit\u0085.md"
+                     , "remit\u202e.md" ] →
         ∀ m x, x ∈ m.expectedFrozenArtifacts → x.path = path → f m ≠ .admitted := by
   intro f hf path hpath m x hx hxp hok
   have hunsafe : ¬ SafeRelativePath x.path := by
     rw [hxp]
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpath
-    rcases hpath with rfl | rfl | rfl | rfl
-    · intro hs
-      have hws := hs.2.2.1 ' ' rfl
-      revert hws; decide
-    · intro hs
-      have hctl := (hs.2.1 '\x00' (by decide)).1
-      revert hctl; decide
-    · intro hs
-      have hctl := (hs.2.1 '\n' (by decide)).1
-      revert hctl; decide
-    · intro hs
-      exact hs.2.2.2.2.2.1 (by decide)
+    rcases hpath with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      exact not_safeRelativePath_of_bool (by decide)
   exact validCleanRoomManifest_and_refusal_disjoint
     ((hf.2 _ List.mem_cons_self m).mp hok)
     (.unsafeExpectedPath hx hunsafe)

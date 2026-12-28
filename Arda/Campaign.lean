@@ -6,38 +6,33 @@ public import Arda.Seed
 
 namespace Arda.Campaign
 
-def dropLeadingWs : List Char → List Char
-  | c :: rest => if c.isWhitespace then dropLeadingWs rest else c :: rest
-  | [] => []
+def isTargetSlugChar (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') ||
+  ('A' ≤ c && c ≤ 'Z') ||
+  ('0' ≤ c && c ≤ '9') ||
+  c == '.' || c == '_' || c == '-'
 
-def dropLeadingSlash : List Char → List Char
-  | '/' :: rest => dropLeadingSlash rest
-  | cs => cs
+def endsWithDotGitCI (seg : List Char) : Bool :=
+  match (seg.map Char.toLower).reverse with
+  | c1 :: c2 :: c3 :: c4 :: _ => c1 == 't' && c2 == 'i' && c3 == 'g' && c4 == '.'
+  | _ => false
 
-def stripTrailingDotGit (cs : List Char) : List Char :=
-  match cs.reverse with
-  | 't' :: 'i' :: 'g' :: '.' :: rest => rest.reverse
-  | _ => cs
+def isTargetSlugSegment (seg : List Char) : Bool :=
+  !seg.isEmpty &&
+  seg != ['.'] &&
+  seg != ['.', '.'] &&
+  !endsWithDotGitCI seg &&
+  seg.all isTargetSlugChar
 
-def canonicalTargetChars (s : String) : List Char :=
-  let trimmed := (dropLeadingWs (dropLeadingWs s.toList).reverse).reverse.map Char.toLower
-  let noSlash := (dropLeadingSlash trimmed.reverse).reverse
-  let noGit := stripTrailingDotGit noSlash
-  (dropLeadingSlash noGit.reverse).reverse
-
-def ardaTargetSpellings : List (List Char) :=
-  [ "arda".toList
-  , "rbeauchamp/arda".toList
-  , "github.com/rbeauchamp/arda".toList
-  , "https://github.com/rbeauchamp/arda".toList
-  , "http://github.com/rbeauchamp/arda".toList
-  , "git@github.com:rbeauchamp/arda".toList
-  , "ssh://git@github.com/rbeauchamp/arda".toList
-  , "ssh://git@github.com:rbeauchamp/arda".toList
-  , "git://github.com/rbeauchamp/arda".toList ]
+def isCanonicalTarget (s : String) : Bool :=
+  match splitSlash s.toList with
+  | [slug] => isTargetSlugSegment slug
+  | [owner, repo] => isTargetSlugSegment owner && isTargetSlugSegment repo
+  | _ => false
 
 def isArdaTarget (s : String) : Bool :=
-  ardaTargetSpellings.contains (canonicalTargetChars s)
+  let lower := s.toList.map Char.toLower
+  lower == "arda".toList || lower == "rbeauchamp/arda".toList
 
 def requiredMinReferees : OutcomeKind → Nat
   | .verifiedDiscoveryCandidate => 2
@@ -72,7 +67,9 @@ def isValidDiscoveryConfirmation (p : CampaignOutcomeProposal) : Bool :=
 def governanceErrors (p : CampaignOutcomeProposal) : List OutcomeGovernanceError :=
   let g := p.governance
   let targetErrs :=
-    (if hasNonWhitespace g.targetProject then [] else [.blankTargetProject]) ++
+    (if hasNonWhitespace g.targetProject then
+      (if isCanonicalTarget g.targetProject then [] else [.invalidTargetProject])
+     else [.blankTargetProject]) ++
     (if isArdaTarget g.targetProject then [.targetSelfImprovement] else [])
   let stateErrs :=
     (if g.campaignState == .active then [] else [.campaignNotActive g.campaignState]) ++

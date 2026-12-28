@@ -119,7 +119,7 @@ fi
 # Scan tracked text files for machine-local paths and file:// URIs (skip this script).
 find . -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' -not -path './scripts/check-docs.sh' -type f \( -name '*.md' -o -name '*.yml' -o -name '*.yaml' -o -name '*.json' -o -name '*.toml' -o -name '*.svg' -o -name '*.sh' \) -print | sort > "$tmp_list"
 while IFS= read -r f; do
-  if grep -n -E '(/Users/|/home/|file:///|[A-Za-z]:\\Users\\)' "$f" >&2; then
+  if grep -n -E '(/Users/|/home/|file:///|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/)' "$f" >&2; then
     printf 'ERROR: machine-local path or file URI detected in %s\n' "$f" >&2
     fail=1
   fi

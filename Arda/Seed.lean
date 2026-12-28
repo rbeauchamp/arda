@@ -19,6 +19,16 @@ def isLowerHexChar (c : Char) : Bool :=
 def isSha256Hex (s : String) : Bool :=
   s.toList.length == 64 && s.toList.all isLowerHexChar
 
+def splitSlash : List Char → List (List Char)
+  | [] => [[]]
+  | c :: rest =>
+    if c == '/' then
+      [] :: splitSlash rest
+    else
+      match splitSlash rest with
+      | [] => [[c]]
+      | seg :: segs => (c :: seg) :: segs
+
 def verdictOfErrors {ε : Type} : List ε → CheckVerdict ε
   | [] => .admitted
   | e :: es => .refused e es

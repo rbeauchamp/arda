@@ -14,9 +14,9 @@ All four deliverables (`validateSeedsDeliverable`, `validatePriorArtDeliverable`
 
 All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, zero I/O, zero ambient state, zero comments):
 
-- **Pure implementation logic (`465` LOC, within Issue `#5`'s `< 600` pure implementation LOC estimate):** `Arda.lean` (`7`), `Arda/Seed.lean` (`64`), `Arda/Source.lean` (`102`), `Arda/Campaign.lean` (`147`), and `Arda/Hygiene.lean` (`145`).
-- **Closed domain ADTs (`324` LOC):** `Arda/Types.lean` (`324` LOC, expanded during Step 3 to make the six blind-audit invariants structural in the type layer).
-- **Combined `ArdaCore` total:** `789` LOC across all six root library files (`Arda.lean` + `Arda/*.lean`).
+- **Pure implementation logic (`476` LOC, within Issue `#5`'s `< 600` pure implementation LOC estimate):** `Arda.lean` (`7`), `Arda/Seed.lean` (`74`), `Arda/Source.lean` (`102`), `Arda/Campaign.lean` (`144`), and `Arda/Hygiene.lean` (`149`).
+- **Closed domain ADTs (`318` LOC):** `Arda/Types.lean` (`318` LOC, expanded during Step 3 to make the six blind-audit invariants structural in the type layer).
+- **Combined `ArdaCore` total:** `794` LOC across all six root library files (`Arda.lean` + `Arda/*.lean`).
 
 ## Modules & Obligations
 
@@ -25,9 +25,9 @@ All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, ze
 | `ArdaSpecification/Codes.lean` | Derived `LeanIntent.HasCode` instances for all `Arda.Types` declarations (`CodeAudit`-verified). |
 | `ArdaSpecification/Healthy.lean` | Independent `Healthy*` predicates (importing only `Arda.Types`, zero refusal constructors). |
 | `ArdaSpecification/Records.lean` | Four `IntentRecord` contracts (`validateSeedsRecord`, `validatePriorArtRecord`, `validateCampaignOutcomeRecord`, `validateCleanRoomRecord`). |
-| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 25 domain entailment theorems. |
+| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 27 domain entailment theorems. |
 | `ArdaSpecification/BlindSecondModel.lean` | Independent blind formalization committed verbatim (module-adapted for Lean 4.37 `module` visibility with synthetic path redaction on the local-path leak witness). |
-| `ArdaSpecification/Comparison.lean` | 28 formal comparative theorems mapping `BlindSecondModel` witnesses, refutations, and explicit boundary separations onto all four `IntentRecord`s. |
+| `ArdaSpecification/Comparison.lean` | 30 formal comparative theorems mapping `BlindSecondModel` witnesses, refutations, and explicit boundary separations onto all four `IntentRecord`s. |
 | `ArdaSpecification/Explanations.lean` | Plain-English restatements read from the finished predicates (`Restatement.unconfirmed`, `Settled.unsettled`). |
 | `ArdaSpecification/Deliverables.lean` | Four `LeanIntent.Deliverable` values (all `AwaitingImplementation`s retired in Step 5). |
 | `ArdaSpecification/Refinement.lean` | Proves `Meets`, `Fulfilled`, and `Refines` for all four executing `ArdaCore` functions. |
@@ -46,10 +46,12 @@ Comparing the sealed Phase 1 specification against `BlindSecondModel` surfaced s
 5. **Exclamation framing & kind-scoped anti-anchoring markers:** Added exclamation framing detection excluding `!=`, `![`, and `[!` on `narrativeDoc`, expanded machine-local path markers across all staged content, and enforced anti-anchoring markers on `narrativeDoc` and `primaryEvidence` without breaking `sourceCode` syntax.
 6. **Evidence-linked compute ledger entries:** Added non-blank `evidenceRef` on every `ComputeEntry` alongside unique `runId`, exact integer sum reconciliation (`itemizedDurationMs = rawEvidenceTotalMs`), and positive budget cap enforcement.
 
-Two explicit design boundaries remain and are proved as formal separations in `Comparison.lean`:
+Four explicit design boundaries remain and are proved as formal separations in `Comparison.lean`:
 
 - **Zero seed (`0 : UInt64`):** `BlindSecondModel` requires `minSeed > 0` (`seeds_compare_zero_seed_separation`), whereas `ArdaCore` permits any `UInt64` value so long as disjointness and monotonic holdout retirement hold (`INTENT.md` does not forbid `0`).
 - **Objective domain-wide `Zero-Unread` oracle:** `BlindSecondModel` models domain-wide literature completeness via an abstract external predicate `plausiblePredating` (`priorArt_compare_objective_zero_unread_boundary_separation`). Because `ArdaCore` is a pure local validator with zero network I/O, `validatePriorArt` mechanically verifies the local ledger and non-blank `searchScope`; objective domain-wide completeness outside the local ledger remains an explicit external boundary audited by Blind Referees.
+- **Closed canonical external-target grammar:** `BlindSecondModel` admits arbitrary non-blank target strings such as HTTPS URLs (`outcome_compare_non_canonical_target_separation`), whereas `ArdaCore` fail-closes `targetProject` to a single slug `[A-Za-z0-9._-]+` or `owner/repo` `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+` (each segment neither `.` nor `..` and not ending in `.git` case-insensitively) while forbidding case-insensitive `arda` and `rbeauchamp/arda`; URL-to-canonical-slug normalization belongs to the future CLI shell.
+- **Closed canonical relative segment paths:** `BlindSecondModel` admits POSIX path aliases such as `./remit.md` (`cleanRoom_compare_dot_slash_alias_separation`), whereas `ArdaCore` fail-closes every artifact path to non-empty canonical `/`-delimited segments (neither `.` nor `..`, no leading/trailing ASCII whitespace, printable ASCII `32..126` excluding `/`, `:`, `\`) so string uniqueness matches filesystem identity 1:1.
 
 Additionally, `Execution.Read.check` reports all four deliverables as `notRun` (`library_not_run=4`) because Issue `#5` delivers the pure `ArdaCore` library only; CLI executable reachability (`Execution.Read.checkStrict`) will be wired when `ArdaCLI` lands in Issue `#6`.
 

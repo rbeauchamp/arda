@@ -17,38 +17,41 @@ def lowerHexDigit (c : Char) : Prop :=
 def sha256Digest (s : String) : Prop :=
   s.toList.length = 64 ∧ ∀ c ∈ s.toList, lowerHexDigit c
 
-def stripLeadingWs : List Char → List Char
-  | c :: rest => if c.isWhitespace then stripLeadingWs rest else c :: rest
-  | [] => []
+def splitSlashSegments : List Char → List (List Char)
+  | [] => [[]]
+  | c :: rest =>
+    if c == '/' then
+      [] :: splitSlashSegments rest
+    else
+      match splitSlashSegments rest with
+      | [] => [[c]]
+      | seg :: segs => (c :: seg) :: segs
 
-def stripLeadingSlash : List Char → List Char
-  | '/' :: rest => stripLeadingSlash rest
-  | cs => cs
+def targetSlugChar (c : Char) : Prop :=
+  ('a' ≤ c ∧ c ≤ 'z') ∨
+  ('A' ≤ c ∧ c ≤ 'Z') ∨
+  ('0' ≤ c ∧ c ≤ '9') ∨
+  c = '.' ∨ c = '_' ∨ c = '-'
 
-def dropTrailingDotGit (cs : List Char) : List Char :=
-  match cs.reverse with
-  | 't' :: 'i' :: 'g' :: '.' :: rest => rest.reverse
-  | _ => cs
+def hasDotGitSuffixCI (seg : List Char) : Prop :=
+  ∃ rest, (seg.map Char.toLower).reverse = 't' :: 'i' :: 'g' :: '.' :: rest
 
-def canonicalLowerChars (s : String) : List Char :=
-  let trimmed := (stripLeadingWs (stripLeadingWs s.toList).reverse).reverse.map Char.toLower
-  let noSlash := (stripLeadingSlash trimmed.reverse).reverse
-  let noGit := dropTrailingDotGit noSlash
-  (stripLeadingSlash noGit.reverse).reverse
+def canonicalTargetSegment (seg : List Char) : Prop :=
+  seg ≠ [] ∧
+  seg ≠ ['.'] ∧
+  seg ≠ ['.', '.'] ∧
+  ¬ hasDotGitSuffixCI seg ∧
+  ∀ c ∈ seg, targetSlugChar c
 
-def forbiddenSelfTargets : List (List Char) :=
-  [ "arda".toList
-  , "rbeauchamp/arda".toList
-  , "github.com/rbeauchamp/arda".toList
-  , "https://github.com/rbeauchamp/arda".toList
-  , "http://github.com/rbeauchamp/arda".toList
-  , "git@github.com:rbeauchamp/arda".toList
-  , "ssh://git@github.com/rbeauchamp/arda".toList
-  , "ssh://git@github.com:rbeauchamp/arda".toList
-  , "git://github.com/rbeauchamp/arda".toList ]
+def canonicalExternalTarget (s : String) : Prop :=
+  match splitSlashSegments s.toList with
+  | [slug] => canonicalTargetSegment slug
+  | [owner, repo] => canonicalTargetSegment owner ∧ canonicalTargetSegment repo
+  | _ => False
 
 def isSelfTargetArda (s : String) : Prop :=
-  canonicalLowerChars s ∈ forbiddenSelfTargets
+  s.toList.map Char.toLower = "arda".toList ∨
+  s.toList.map Char.toLower = "rbeauchamp/arda".toList
 
 def readingRank : PriorArtState → Nat
   | .unread => 0
@@ -66,7 +69,8 @@ def forbiddenLocalPathTokens : List String :=
   , "C:\\"
   , "C:/"
   , "D:\\"
-  , ":\\Users\\" ]
+  , ":\\Users\\"
+  , ":/Users/" ]
 
 def forbiddenAnchoringTokens : List String :=
   [ "breakthrough"
@@ -100,16 +104,20 @@ def forbiddenAnchoringTokens : List String :=
 def containsTokenCI (token text : String) : Prop :=
   token.toList.map Char.toLower <:+: text.toList.map Char.toLower
 
+def safePathChar (c : Char) : Prop :=
+  32 ≤ c.toNat ∧ c.toNat ≤ 126 ∧ c ≠ '/' ∧ c ≠ ':' ∧ c ≠ '\\'
+
+def safePathSegment (seg : List Char) : Prop :=
+  seg ≠ [] ∧
+  seg ≠ ['.'] ∧
+  seg ≠ ['.', '.'] ∧
+  (∀ c, seg.head? = some c → c.isWhitespace = false) ∧
+  (∀ c, seg.reverse.head? = some c → c.isWhitespace = false) ∧
+  ∀ c ∈ seg, safePathChar c
+
 def safeRelativePath (p : String) : Prop :=
-  nonBlankText p ∧
-  (∀ c ∈ p.toList, 32 ≤ c.toNat ∧ c.toNat ≠ 127) ∧
-  (∀ c, p.toList.head? = some c → c.isWhitespace = false) ∧
-  (∀ c, p.toList.reverse.head? = some c → c.isWhitespace = false) ∧
-  p.toList.head? ≠ some '/' ∧
-  ':' ∉ p.toList ∧
-  ¬ containsTokenCI ".." p ∧
-  ¬ containsTokenCI "\\" p ∧
-  ∀ tok ∈ forbiddenLocalPathTokens, ¬ containsTokenCI tok p
+  let segs := splitSlashSegments p.toList
+  segs ≠ [] ∧ ∀ seg ∈ segs, safePathSegment seg
 
 def allowedArtifactKind : StageKind → ArtifactKind → Prop
   | _, .investigatorScratch => False
@@ -185,7 +193,7 @@ def supportingStatusFor : OutcomeKind → EpistemicStatus → Prop
   | .verifiedPriorArtBaseline, s => s = .observed ∨ s = .formallyArgued ∨ s = .machineChecked
 
 def HealthyCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
-  nonBlankText p.governance.targetProject ∧
+  canonicalExternalTarget p.governance.targetProject ∧
   ¬ isSelfTargetArda p.governance.targetProject ∧
   p.governance.campaignState = .active ∧
   p.governance.integrityViolationDetected = false ∧
