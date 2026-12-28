@@ -1,6 +1,6 @@
 # ArdaCore Formal Specification (`ArdaSpecification`)
 
-This isolated Lake sub-package houses the intent-first formal specification, adequacy proofs, independent blind formalization comparison, and Step 5 refinement proofs for the pure Lean 4 `ArdaCore` library (`Arda/Types.lean`, `Arda/Seed.lean`, `Arda/Source.lean`, `Arda/Campaign.lean`, `Arda/Hygiene.lean`, and `Arda.lean`). Keeping `lean-intent` inside `specification/` ensures `ArdaCore` itself stays strictly pure `Init`/`Std` with zero `import Lean`, zero I/O, and zero ambient state.
+This isolated Lake sub-package houses the intent-first formal specification, adequacy proofs, independent blind formalization comparison, Step 5 refinement proofs, and end-to-end execution reachability checks for the pure Lean 4 `ArdaCore` library (`Arda/Types.lean`, `Arda/Seed.lean`, `Arda/Source.lean`, `Arda/Campaign.lean`, `Arda/Hygiene.lean`, and `Arda.lean`). Keeping `lean-intent` inside `specification/` ensures `ArdaCore` itself stays strictly pure `Init`/`Std` with zero `import Lean`, zero I/O, and zero ambient state.
 
 ## Attribution & Provenance
 
@@ -58,7 +58,11 @@ End-to-end execution reachability is verified via `Execution.Read.checkStrict` a
 
 ## Running Checks
 
+From the repository root, build the unclaimed `ArdaCLI` library and `arda` executable first so `Execution.Read.checkStrict` can inspect `Arda.Main`'s compiled IR, then verify the isolated `specification/` sub-package:
+
 ```sh
+lake build --wfail ArdaCLI
+lake build --wfail arda
 cd specification
 lake build --wfail
 env -u REGULA_FULL lake lint
