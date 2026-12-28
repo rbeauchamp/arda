@@ -1,19 +1,3 @@
-# Publishes a source-only GitHub Release when a v* tag is pushed, after the tag passes the full
-# check workflow (.github/workflows/check.yml) and version/tag/ancestry checks on ubuntu-24.04.
-# arda currently ships as a pure Markdown Antigravity plugin with zero custom compiled binaries,
-# zero Python, and zero third-party release actions.
-#
-# Permissions stay read-only at workflow level (`contents: read`), with `contents: write` scoped
-# solely to `publish-release`. All actions are pinned by immutable 40-hex commit SHA with
-# `persist-credentials: false`, and `publish-release` verifies `GITHUB_REF_TYPE`, `GITHUB_REF_NAME`
-# (strict SemVer `v<MAJOR.MINOR.PATCH>` with no leading zeros), valid tag ref format, checkout
-# `HEAD`, `plugin.json` version parity, `refs/remotes/origin/main` ancestry (populating
-# missing/non-commit `refs/remotes/origin/main` from `origin`'s verified exact `refs/heads/main`),
-# and unique remote tag binding (`git ls-remote` + `git fetch --no-tags` + `FETCH_HEAD` exact
-# ref/OID check with `FETCH_HEAD^{commit}` peeling) before calling
-# `gh release create --generate-notes --verify-tag`. Preventing tag mutation or deletion between
-# verification and publication relies on GitHub's active `release-tags` tag ruleset covering
-# `refs/tags/v*`.
 name: Release
 
 on:
@@ -29,129 +13,376 @@ permissions:
   contents: read
 
 jobs:
-  verify-check:
-    name: Verify Checks
-    uses: ./.github/workflows/check.yml
+  build-release-binaries:
+    name: Build Release Binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x86_64
+          - os: macos-latest
+            target: darwin-arm64
 
-  publish-release:
-    name: Publish GitHub Release
-    needs: verify-check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Ensure refs/remotes/origin/main exists for ancestry check
+      - name: Install SQLite development library on Linux
+        if: matrix.target == 'linux-x86_64'
         shell: bash
         timeout-minutes: 3
         run: |
           set -euo pipefail
-          if ! git show-ref --verify --quiet refs/remotes/origin/main || ! git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null; then
-            LS_REMOTE_OUT="$(git ls-remote --heads --refs origin refs/heads/main)"
-            MAIN_OID=""
-            MAIN_COUNT=0
-            while IFS=$'\t' read -r oid ref; do
-              if [ "$ref" = "refs/heads/main" ]; then
-                MAIN_OID="$oid"
-                MAIN_COUNT=$((MAIN_COUNT + 1))
-              fi
-            done <<< "$LS_REMOTE_OUT"
-            if [ "$MAIN_COUNT" -ne 1 ] || [ -z "$MAIN_OID" ]; then
-              echo "Expected unique refs/heads/main on origin" >&2
-              exit 1
-            fi
-            git fetch --no-tags origin refs/heads/main
-            FETCH_HEAD_PATH="$(git rev-parse --git-path FETCH_HEAD)"
-            if [ "$(wc -l < "$FETCH_HEAD_PATH")" -ne 1 ]; then
-              echo "Expected single entry in FETCH_HEAD for refs/heads/main" >&2
-              exit 1
-            fi
-            IFS= read -r FETCH_HEAD_LINE < "$FETCH_HEAD_PATH"
-            FETCH_OID="$(git rev-parse --verify FETCH_HEAD)"
-            EXPECTED_FETCH_PREFIX="${MAIN_OID}"$'\t\t'"branch 'main' of "
-            if [ "$FETCH_OID" != "$MAIN_OID" ] || [ "${FETCH_HEAD_LINE:0:${#EXPECTED_FETCH_PREFIX}}" != "$EXPECTED_FETCH_PREFIX" ]; then
-              echo "Fetched object did not resolve from exact refs/heads/main" >&2
-              exit 1
-            fi
-            MAIN_COMMIT="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
-            git update-ref --no-deref refs/remotes/origin/main "$MAIN_COMMIT"
-          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
 
-      - name: Verify SemVer parity, tag ancestry, and publish GitHub Release
+      - name: Verify tagged commit, SemVer parity, and main ancestry
+        shell: bash
+        run: |
+          set -euo pipefail
+          HEAD_SHA="$(git rev-parse HEAD)"
+          TAG="${GITHUB_REF_NAME:-}"
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ] || [ -z "${GITHUB_SHA:-}" ] || [ "$HEAD_SHA" != "${GITHUB_SHA}" ]; then
+            echo "Expected tag checkout at ${GITHUB_SHA:-<unset>}, got ref_type=${GITHUB_REF_TYPE:-<unset>} HEAD=${HEAD_SHA}" >&2
+            exit 1
+          fi
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected canonical SemVer tag v<MAJOR.MINOR.PATCH>, got ${TAG}" >&2
+            exit 1
+          fi
+          EXPECTED_VER="${TAG#v}"
+          PLUGIN_VER="$(jq -r '.version' plugin.json)"
+          if [ "$PLUGIN_VER" != "$EXPECTED_VER" ]; then
+            echo "plugin.json version '${PLUGIN_VER}' does not match tag '${EXPECTED_VER}'" >&2
+            exit 1
+          fi
+          CLI_VER="$(sed -n 's/^def toolVersion : String := "\([^"]*\)"$/\1/p' Arda/CLI.lean)"
+          if [ "$CLI_VER" != "$EXPECTED_VER" ]; then
+            echo "Arda/CLI.lean toolVersion '${CLI_VER}' does not match tag '${EXPECTED_VER}'" >&2
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet 'origin/main^{commit}'; then
+            git fetch --no-tags origin main:refs/remotes/origin/main
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "Tagged commit ${HEAD_SHA} is not an ancestor of origin/main" >&2
+            exit 1
+          fi
+          ARCH="$(uname -m)"
+          if [ "${{ matrix.target }}" = "darwin-arm64" ] && [ "$ARCH" != "arm64" ]; then
+            echo "Expected arm64 runner for darwin-arm64, got ${ARCH}" >&2
+            exit 1
+          fi
+          if [ "${{ matrix.target }}" = "linux-x86_64" ] && [ "$ARCH" != "x86_64" ]; then
+            echo "Expected x86_64 runner for linux-x86_64, got ${ARCH}" >&2
+            exit 1
+          fi
+          test -z "$(git ls-files '*.py')"
+          sh -n scripts/arda.sh scripts/check-docs.sh
+          if [ "$(uname -s)" = "Linux" ] || command -v shellcheck >/dev/null 2>&1; then
+            shellcheck scripts/arda.sh scripts/check-docs.sh
+          fi
+          sh scripts/check-docs.sh
+
+      - name: Install Lean from lean-toolchain with SHA-256 verification
+        uses: ./.github/actions/install-lean
+
+      - name: Build, lint, verify specification, and validate release artifacts
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rn 'import Lean' Arda/; then
+            echo "Forbidden 'import Lean' detected in Arda/" >&2
+            exit 1
+          fi
+          lake build --wfail
+          env -u REGULA_FULL lake lint
+          lake build --wfail ArdaCLI
+          lake build --wfail arda
+          EXPECTED_VER="${GITHUB_REF_NAME#v}"
+          BIN="./.lake/build/bin/arda"
+          BIN_BYTES="$(wc -c < "$BIN" | tr -d '[:space:]')"
+          echo "arda binary size: ${BIN_BYTES} bytes"
+          if [ "$BIN_BYTES" -ge 5242880 ]; then
+            echo "arda binary size ${BIN_BYTES} bytes exceeds 5 MiB (5242880 bytes) limit" >&2
+            exit 1
+          fi
+          VER_OUT="$("$BIN" --version)"
+          echo "$VER_OUT"
+          if [[ "$VER_OUT" != "arda ${EXPECTED_VER} (Lean "*")" ]]; then
+            echo "Binary --version '${VER_OUT}' does not match tag '${EXPECTED_VER}'" >&2
+            exit 1
+          fi
+          (
+            cd specification
+            lake build --wfail
+            env -u REGULA_FULL lake lint
+            lake build --wfail spec-check
+            lake exe spec-check
+          )
+
+      - name: Enforce zero Lean comments with SHA-256-verified lean-no-comments
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f no-comments.pin && test ! -L no-comments.pin
+          NC_VER=""
+          NC_DARWIN_SHA=""
+          NC_LINUX_SHA=""
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              VERSION=*)
+                [ -z "$NC_VER" ] || { echo "Duplicate VERSION in no-comments.pin" >&2; exit 1; }
+                NC_VER="${line#VERSION=}" ;;
+              DARWIN_ARM64_SHA256=*)
+                [ -z "$NC_DARWIN_SHA" ] || { echo "Duplicate DARWIN_ARM64_SHA256 in no-comments.pin" >&2; exit 1; }
+                NC_DARWIN_SHA="${line#DARWIN_ARM64_SHA256=}" ;;
+              LINUX_X86_64_SHA256=*)
+                [ -z "$NC_LINUX_SHA" ] || { echo "Duplicate LINUX_X86_64_SHA256 in no-comments.pin" >&2; exit 1; }
+                NC_LINUX_SHA="${line#LINUX_X86_64_SHA256=}" ;;
+              *)
+                echo "Unexpected line in no-comments.pin: $line" >&2
+                exit 1 ;;
+            esac
+          done < no-comments.pin
+          if [[ ! "$NC_VER" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid VERSION in no-comments.pin: $NC_VER" >&2
+            exit 1
+          fi
+          if [[ ! "$NC_DARWIN_SHA" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$NC_LINUX_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Invalid SHA-256 digest in no-comments.pin" >&2
+            exit 1
+          fi
+          OS="$(uname -s)"
+          ARCH="$(uname -m)"
+          if [ "${{ matrix.target }}" = "linux-x86_64" ] && [ "$OS" = "Linux" ] && [ "$ARCH" = "x86_64" ]; then
+            NC_ASSET="no-comments-linux-x86_64"
+            NC_SHA="$NC_LINUX_SHA"
+          elif [ "${{ matrix.target }}" = "darwin-arm64" ] && [ "$OS" = "Darwin" ] && [ "$ARCH" = "arm64" ]; then
+            NC_ASSET="no-comments-darwin-arm64"
+            NC_SHA="$NC_DARWIN_SHA"
+          else
+            echo "Unsupported or mismatched runner platform: target=${{ matrix.target }} host=${OS}/${ARCH}" >&2
+            exit 1
+          fi
+          NC_BIN="${RUNNER_TEMP}/no-comments"
+          curl -sSfL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 \
+            -o "$NC_BIN" \
+            "https://github.com/rbeauchamp/lean-no-comments/releases/download/${NC_VER}/${NC_ASSET}"
+          if [ "$OS" = "Linux" ]; then
+            printf '%s  %s\n' "$NC_SHA" "$NC_BIN" | sha256sum --check --strict
+          else
+            printf '%s  %s\n' "$NC_SHA" "$NC_BIN" | shasum -a 256 -c -
+          fi
+          chmod 0755 "$NC_BIN"
+          "$NC_BIN" check --base-ref origin/main
+          INV_OUT="$("$NC_BIN" inventory)"
+          printf '%s\n' "$INV_OUT"
+          grep -Fq "0 comment(s), 0 line(s)" <<< "$INV_OUT"
+
+      - name: Package release binary tarball and SHA-256 checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          ARCHIVE="arda-${TAG}-${{ matrix.target }}.tar.gz"
+          STAGE="${RUNNER_TEMP}/stage-${{ matrix.target }}"
+          rm -rf "$STAGE" dist
+          mkdir -p "$STAGE" dist
+          cp .lake/build/bin/arda "${STAGE}/arda"
+          chmod 0755 "${STAGE}/arda"
+          if [ "${{ matrix.target }}" = "linux-x86_64" ]; then
+            COPYFILE_DISABLE=1 tar -C "$STAGE" -czf "dist/${ARCHIVE}" arda
+            ARCHIVE_ENTRIES="$(tar -tzf "dist/${ARCHIVE}")"
+          else
+            COPYFILE_DISABLE=1 tar --no-xattrs --no-fflags --no-acls -C "$STAGE" -czf "dist/${ARCHIVE}" arda
+            ARCHIVE_ENTRIES="$(pax -z -f "dist/${ARCHIVE}")"
+          fi
+          if printf '%s\n' "$ARCHIVE_ENTRIES" | grep -E '(^|/)\._' >/dev/null; then
+            echo "Unexpected AppleDouble metadata entry in dist/${ARCHIVE}" >&2
+            exit 1
+          fi
+          if [ "$ARCHIVE_ENTRIES" != "arda" ]; then
+            echo "Unexpected archive entries in dist/${ARCHIVE}: ${ARCHIVE_ENTRIES}" >&2
+            exit 1
+          fi
+          (
+            cd dist
+            if [ "${{ matrix.target }}" = "linux-x86_64" ]; then
+              sha256sum "$ARCHIVE" > "${ARCHIVE}.sha256"
+            else
+              shasum -a 256 "$ARCHIVE" > "${ARCHIVE}.sha256"
+            fi
+          )
+          cat "dist/${ARCHIVE}.sha256"
+
+      - name: Upload target artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-release-binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository at tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download binary release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify signed remote tag, build plugin archive, and generate SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        timeout-minutes: 5
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME:-}"
-          HEAD_SHA="$(git rev-parse HEAD)"
-          if [ "${GITHUB_REF_TYPE:-}" != "tag" ] || [ -z "$TAG" ] || [ -z "${GITHUB_SHA:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then
-            echo "Expected tag push with GITHUB_REF_NAME, GITHUB_SHA, and GITHUB_REPOSITORY set" >&2
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ] || [ -z "$TAG" ] || [ -z "${GITHUB_SHA:-}" ]; then
+            echo "Expected tag push with GITHUB_REF_NAME and GITHUB_SHA set" >&2
             exit 1
           fi
-          SEMVER_TAG_RE='^v(0|[123456789][0123456789]*)\.(0|[123456789][0123456789]*)\.(0|[123456789][0123456789]*)$'
-          if ! [[ "$TAG" =~ $SEMVER_TAG_RE ]]; then
-            echo "Expected SemVer release tag v<MAJOR.MINOR.PATCH> (no leading zeros), got ${TAG}" >&2
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected canonical SemVer tag v<MAJOR.MINOR.PATCH>, got ${TAG}" >&2
             exit 1
           fi
-          EXACT_REF="refs/tags/${TAG}"
-          if ! git check-ref-format "$EXACT_REF"; then
-            echo "Invalid tag ref format: ${EXACT_REF}" >&2
-            exit 1
-          fi
-          if [ "$HEAD_SHA" != "${GITHUB_SHA}" ]; then
-            echo "Expected tag checkout at ${GITHUB_SHA}, got HEAD=${HEAD_SHA}" >&2
-            exit 1
-          fi
-          if [ ! -f plugin.json ] || [ -L plugin.json ]; then
-            echo "Expected regular file plugin.json at repository root" >&2
-            exit 1
-          fi
-          EXPECTED_VERSION="${TAG#v}"
-          if ! jq -se --arg expected "$EXPECTED_VERSION" 'length == 1 and (.[0] | type == "object" and .version == $expected)' plugin.json >/dev/null; then
-            echo "Expected plugin.json to be a single JSON object with exact .version '${EXPECTED_VERSION}' matching release tag '${TAG}'" >&2
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
-            echo "Tagged commit ${GITHUB_SHA} is not an ancestor of origin/main" >&2
-            exit 1
-          fi
-          LS_REMOTE_OUT="$(git ls-remote --tags --refs origin "$EXACT_REF")"
-          TAG_OID=""
-          TAG_COUNT=0
-          while IFS=$'\t' read -r oid ref; do
-            if [ "$ref" = "$EXACT_REF" ]; then
-              TAG_OID="$oid"
-              TAG_COUNT=$((TAG_COUNT + 1))
+          (
+            cd src
+            HEAD_SHA="$(git rev-parse HEAD)"
+            if [ "$HEAD_SHA" != "${GITHUB_SHA}" ]; then
+              echo "Checkout HEAD ${HEAD_SHA} != GITHUB_SHA ${GITHUB_SHA}" >&2
+              exit 1
             fi
-          done <<< "$LS_REMOTE_OUT"
-          if [ "$TAG_COUNT" -ne 1 ] || [ -z "$TAG_OID" ]; then
-            echo "Expected unique ${EXACT_REF} on origin" >&2
-            exit 1
-          fi
-          git fetch --no-tags origin "$EXACT_REF"
-          FETCH_HEAD_PATH="$(git rev-parse --git-path FETCH_HEAD)"
-          if [ "$(wc -l < "$FETCH_HEAD_PATH")" -ne 1 ]; then
-            echo "Expected single entry in FETCH_HEAD for ${EXACT_REF}" >&2
-            exit 1
-          fi
-          IFS= read -r FETCH_HEAD_LINE < "$FETCH_HEAD_PATH"
-          FETCH_OID="$(git rev-parse --verify FETCH_HEAD)"
-          EXPECTED_FETCH_PREFIX="${TAG_OID}"$'\t\t'"tag '${TAG}' of "
-          if [ "$FETCH_OID" != "$TAG_OID" ] || [ "${FETCH_HEAD_LINE:0:${#EXPECTED_FETCH_PREFIX}}" != "$EXPECTED_FETCH_PREFIX" ]; then
-            echo "Fetched object did not resolve from exact ${EXACT_REF}" >&2
-            exit 1
-          fi
-          REMOTE_COMMIT="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
-          if [ "$REMOTE_COMMIT" != "${GITHUB_SHA}" ]; then
-            echo "Remote tag '${TAG}' resolves to commit:${REMOTE_COMMIT}, expected commit:${GITHUB_SHA}" >&2
-            exit 1
-          fi
-          gh release create "$TAG" --repo "${GITHUB_REPOSITORY}" --title "$TAG" --generate-notes --verify-tag
+            EXPECTED_VER="${TAG#v}"
+            PLUGIN_VER="$(jq -r '.version' plugin.json)"
+            CLI_VER="$(sed -n 's/^def toolVersion : String := "\([^"]*\)"$/\1/p' Arda/CLI.lean)"
+            if [ "$PLUGIN_VER" != "$EXPECTED_VER" ] || [ "$CLI_VER" != "$EXPECTED_VER" ]; then
+              echo "Version parity mismatch: tag=${EXPECTED_VER} plugin=${PLUGIN_VER} cli=${CLI_VER}" >&2
+              exit 1
+            fi
+            ENCODED_TAG="$(jq -rn --arg tag "$TAG" '$tag | split("/") | map(@uri) | join("/")')"
+            REF_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${ENCODED_TAG}")"
+            REF_NAME="$(printf '%s' "$REF_JSON" | jq -r '.ref')"
+            OBJ_TYPE="$(printf '%s' "$REF_JSON" | jq -r '.object.type')"
+            OBJ_SHA="$(printf '%s' "$REF_JSON" | jq -r '.object.sha')"
+            if [ "$REF_NAME" != "refs/tags/${TAG}" ]; then
+              echo "Expected ref refs/tags/${TAG}, got ${REF_NAME}" >&2
+              exit 1
+            fi
+            if [ "$OBJ_TYPE" != "tag" ]; then
+              echo "Expected signed annotated tag object for ${TAG}, got ${OBJ_TYPE}:${OBJ_SHA}" >&2
+              exit 1
+            fi
+            TAG_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${OBJ_SHA}")"
+            VERIFIED="$(printf '%s' "$TAG_JSON" | jq -r '.verification.verified')"
+            TARGET_TYPE="$(printf '%s' "$TAG_JSON" | jq -r '.object.type')"
+            TARGET_SHA="$(printf '%s' "$TAG_JSON" | jq -r '.object.sha')"
+            if [ "$VERIFIED" != "true" ] || [ "$TARGET_TYPE" != "commit" ] || [ "$TARGET_SHA" != "${GITHUB_SHA}" ]; then
+              echo "Remote tag ${TAG} is not a verified signature on commit ${GITHUB_SHA}" >&2
+              exit 1
+            fi
+          )
+          (
+            cd release-assets
+            sha256sum -c "arda-${TAG}-linux-x86_64.tar.gz.sha256"
+            sha256sum -c "arda-${TAG}-darwin-arm64.tar.gz.sha256"
+            rm -f ./*.sha256
+            sha256sum \
+              "arda-${TAG}-darwin-arm64.tar.gz" \
+              "arda-${TAG}-linux-x86_64.tar.gz" \
+              > "${RUNNER_TEMP}/release-checksums.txt"
+          )
+          PLUGIN_STAGE="${RUNNER_TEMP}/plugin-stage-${TAG}"
+          rm -rf "$PLUGIN_STAGE"
+          mkdir -p "$PLUGIN_STAGE"
+          (
+            cd src
+            git archive --format=tar --prefix="arda-${TAG}/" HEAD -- \
+              plugin.json README.md LICENSE INTENT.md SPEC.md assets docs rules skills scripts \
+              | tar -x -C "$PLUGIN_STAGE"
+          )
+          install -m 0644 "${RUNNER_TEMP}/release-checksums.txt" \
+            "${PLUGIN_STAGE}/arda-${TAG}/scripts/release-checksums.txt"
+          COPYFILE_DISABLE=1 tar -C "$PLUGIN_STAGE" -czf \
+            "release-assets/arda-plugin-${TAG}.tar.gz" \
+            "arda-${TAG}"
+          rm -rf "$PLUGIN_STAGE" "${RUNNER_TEMP}/release-checksums.txt"
+          for release_archive in \
+            "release-assets/arda-${TAG}-darwin-arm64.tar.gz" \
+            "release-assets/arda-${TAG}-linux-x86_64.tar.gz" \
+            "release-assets/arda-plugin-${TAG}.tar.gz"; do
+            ARCHIVE_ENTRIES="$(tar -tzf "$release_archive")"
+            if [ -z "$ARCHIVE_ENTRIES" ]; then
+              echo "Empty release archive: ${release_archive}" >&2
+              exit 1
+            fi
+            if printf '%s\n' "$ARCHIVE_ENTRIES" | grep -E '(^|/)\._' >/dev/null; then
+              echo "Unexpected AppleDouble metadata entry in ${release_archive}" >&2
+              exit 1
+            fi
+            if [ "$release_archive" != "release-assets/arda-plugin-${TAG}.tar.gz" ] \
+              && [ "$ARCHIVE_ENTRIES" != "arda" ]; then
+              echo "Unexpected archive entries in ${release_archive}: ${ARCHIVE_ENTRIES}" >&2
+              exit 1
+            fi
+          done
+          (
+            cd release-assets
+            BUNDLED_SUMS="$(tar -xOf "arda-plugin-${TAG}.tar.gz" \
+              "arda-${TAG}/scripts/release-checksums.txt")"
+            if [ "$(printf '%s\n' "$BUNDLED_SUMS" | wc -l)" -ne 2 ]; then
+              echo "Expected 2 checksum entries in bundled scripts/release-checksums.txt" >&2
+              exit 1
+            fi
+            printf '%s\n' "$BUNDLED_SUMS" | sha256sum -c -
+            sha256sum \
+              "arda-${TAG}-darwin-arm64.tar.gz" \
+              "arda-${TAG}-linux-x86_64.tar.gz" \
+              "arda-plugin-${TAG}.tar.gz" \
+              > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Attest SLSA build provenance for release archives
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/*.tar.gz
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            "release-assets/arda-${TAG}-darwin-arm64.tar.gz" \
+            "release-assets/arda-${TAG}-linux-x86_64.tar.gz" \
+            "release-assets/arda-plugin-${TAG}.tar.gz" \
+            "release-assets/SHA256SUMS.txt" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag

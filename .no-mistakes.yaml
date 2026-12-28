@@ -5,16 +5,38 @@
 commands:
   verify: |
     set -eu
-    sh -n scripts/check-docs.sh
+    sh -n scripts/arda.sh scripts/check-docs.sh
     if command -v shellcheck >/dev/null 2>&1; then
-      shellcheck scripts/check-docs.sh
+      shellcheck scripts/arda.sh scripts/check-docs.sh
     fi
     if command -v agy >/dev/null 2>&1; then
       agy plugin validate --strict .
     fi
     sh scripts/check-docs.sh
+    if grep -rn 'import Lean' Arda/; then
+      echo "forbidden 'import Lean' in Arda/" >&2
+      exit 1
+    fi
     lake build --wfail
     env -u REGULA_FULL lake lint
+    lake build --wfail ArdaCLI
+    lake build --wfail arda
+    bin_bytes="$(wc -c < ./.lake/build/bin/arda | tr -d '[:space:]')"
+    if [ "$bin_bytes" -ge 5242880 ]; then
+      echo "arda binary size ${bin_bytes} exceeds 5242880 bytes" >&2
+      exit 1
+    fi
+    plugin_ver="$(jq -r '.version' plugin.json)"
+    cli_ver="$(sed -n 's/^def toolVersion : String := "\([^"]*\)"$/\1/p' Arda/CLI.lean)"
+    if [ "$cli_ver" != "$plugin_ver" ]; then
+      echo "toolVersion '${cli_ver}' != plugin.json '${plugin_ver}'" >&2
+      exit 1
+    fi
+    ver_out="$(./.lake/build/bin/arda --version)"
+    case "$ver_out" in
+      "arda ${plugin_ver} (Lean "*) ;;
+      *) echo "unexpected --version output: ${ver_out}" >&2; exit 1 ;;
+    esac
     (
       cd specification
       lake build --wfail
@@ -216,6 +238,7 @@ build_outputs:
   toolchain_files:
     - lean-toolchain
     - lake-manifest.json
+    - c/lake-manifest.json
     - specification/lean-toolchain
     - specification/lake-manifest.json
     - no-comments.pin
@@ -232,7 +255,7 @@ verify:
     policy: forbid
     list_command: |
       set -eu
-      find . -maxdepth 4 -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' \
+      find . -maxdepth 4 -not -path './.git/*' -not -path './.lake/*' -not -path './c/.lake/*' -not -path './specification/.lake/*' \
         \( -name 'tests' -o -name 'test' -o -name '*_test.*' -o -name '*.test.*' -o -name '*Test*.lean' \) -print
   no_surface: proceed
 

@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- **Pure Lean 4 `ArdaCore` Library & Isolated `ArdaSpecification` Proofs (`Arda/{Types,Seed,Source,Campaign,Hygiene}.lean`, `specification/`):**
+  - Implemented pure `Init`/`Std` closed domain ADTs and four total validators (`Arda.Seed.validateSeeds`, `Arda.Source.validatePriorArt`, `Arda.Campaign.validateCampaignOutcome`, `Arda.Hygiene.validateCleanRoom`) with zero `import Lean`, zero I/O, zero ambient state, and zero Lean comments, verified under Regula `standard-logical` and `no-comments v0.7.1`.
+  - Added isolated intent-first `ArdaSpecification` (`specification/`) discharging `O2`/`O2Run`/`O3`/`O4`/`O5`, `Verdicts`/`WitnessVerdicts`, `Cone`, `CodeAudit`, independent `BlindSecondModel` comparisons, Step 5 refinement proofs, and strict end-to-end `Execution` reachability (`ArdaSpecification/Execution.lean`, `executed=4`, `library_not_run=0`, `awaiting=0`).
+- **Thin Native Lean 4 CLI Shell, 0%-Logic C FFI & 3-Table SQLite WAL Store (`Arda/{Sha256,Json,Store,CLI,Main}.lean`, `c/{arda_ffi.c,lakefile.lean}`):**
+  - Built unclaimed `ArdaCLI` and native `arda` executable (`< 5 MiB`, zero `import Lean`, pure `Init`/`Std` RFC 8259 JSON parser and FIPS 180-4 SHA-256) linked via `< 250`-LOC `0%`-logic C FFI bindings (`c/arda_ffi.c`) for parameterized `-lsqlite3`, `flock`, and `setpgid`.
+  - Added domain-agnostic 3-table SQLite WAL store (`runs`, `seeds`, `sources`) with `PRAGMA journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `busy_timeout=5000`, `flock` + `BEGIN IMMEDIATE` write transactions, and declarative `PRIMARY KEY`/`CHECK` constraints.
+  - Wired generic CLI subcommands: `--version`, `--help`, `seeds import|allocate|check`, `sources upsert|check`, `check --seeds|--prior-art|--outcome|--clean-room`, `referee stage|unseal` (atomic `0444`/`0555` staging + `MANIFEST.sha256`), and `exec --`.
+- **Fail-Closed Launcher & Multi-Platform Signed Binary Releases (`scripts/arda.sh`, `.github/workflows/{check,release}.yml`):**
+  - Added POSIX `/bin/sh` binary launcher `scripts/arda.sh` with strict SemVer matching, SHA-256 verification, optional `gh attestation verify`, and symlink/cache hardening.
+  - Upgraded `.github/workflows/release.yml` to build and publish `arda-vX.Y.Z-linux-x86_64.tar.gz`, `arda-vX.Y.Z-darwin-arm64.tar.gz`, `arda-plugin-vX.Y.Z.tar.gz`, `SHA256SUMS.txt`, and SLSA build provenance attestations, enforcing `< 5 MiB` binary size, signed tag verification, and `plugin.json`/`Arda/CLI.lean` version parity.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
@@ -29,6 +44,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Added tag-triggered source-only GitHub Release automation (`.github/workflows/release.yml`) reusing `.github/workflows/check.yml` via `workflow_call`, enforcing strict SemVer `v<MAJOR.MINOR.PATCH>` tags, `plugin.json` version parity, exact `origin/main` ancestry, and unique remote tag binding before publishing via `gh release create --generate-notes --verify-tag` with scoped minimal permissions, SHA-pinned `actions/checkout` (`persist-credentials: false`), zero Python, and zero third-party release actions.
   - Added the Latest Release badge and direct links to the landed Stage-0 research reports and release history in [README.md](README.md).
 
-[Unreleased]: https://github.com/rbeauchamp/arda/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rbeauchamp/arda/compare/v0.2.0...HEAD
+
+[0.2.0]: https://github.com/rbeauchamp/arda/releases/tag/v0.2.0
 
 [0.1.0]: https://github.com/rbeauchamp/arda/releases/tag/v0.1.0

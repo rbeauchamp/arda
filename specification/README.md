@@ -33,7 +33,8 @@ All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, ze
 | `ArdaSpecification/Refinement.lean` | Proves `Meets`, `Fulfilled`, and `Refines` for all four executing `ArdaCore` functions. |
 | `ArdaSpecification/Implementations.lean` | Binds the four bare executing `ArdaCore` constants (`Arda.Seed.validateSeeds`, `Arda.Source.validatePriorArt`, `Arda.Campaign.validateCampaignOutcome`, `Arda.Hygiene.validateCleanRoom`). |
 | `ArdaSpecification/Required.lean` | Four `LeanIntent.Required` entries tying all obligations, blind comparisons, and refinement proofs into `Required.Read.check`. |
-| `tools/check.lean` | Executable `spec-check` gate running `Cone.requireIndependent` against all `ArdaCore` implementation declarations, `CodeAudit.requireCodes`, zero-`OwnersLog` check, `Implementation.Read.check`, `Required.Read.check`, `Execution.Read.check`, and full standard-axiom audit (`propext`, `Classical.choice`, `Quot.sound`). |
+| `ArdaSpecification/Execution.lean` | Four `LeanIntent.Runs` declarations binding all four `ArdaCore` deliverables to the native `arda` executable (`Execution.Read.checkStrict`, `executed=4`, `library_not_run=0`). |
+| `tools/check.lean` | Executable `spec-check` gate running `Cone.requireIndependent` against all `ArdaCore` implementation declarations, `CodeAudit.requireCodes`, zero-`OwnersLog` check, `Implementation.Read.check`, `Required.Read.check`, `Execution.Read.checkStrict`, and full standard-axiom audit (`propext`, `Classical.choice`, `Quot.sound`). |
 
 ## Step 3 Blind-Comparison Findings & Explicit Boundaries
 
@@ -53,7 +54,7 @@ Four explicit design boundaries remain and are proved as formal separations in `
 - **Closed canonical external-target grammar:** `BlindSecondModel` admits arbitrary non-blank target strings such as HTTPS URLs (`outcome_compare_non_canonical_target_separation`), whereas `ArdaCore` fail-closes `targetProject` to a single slug `[A-Za-z0-9._-]+` or `owner/repo` `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+` (each segment neither `.` nor `..` and not ending in `.git` case-insensitively) while forbidding case-insensitive `arda` and `rbeauchamp/arda`; URL-to-canonical-slug normalization belongs to the future CLI shell.
 - **Closed canonical relative segment paths:** `BlindSecondModel` admits POSIX path aliases such as `./remit.md` (`cleanRoom_compare_dot_slash_alias_separation`), whereas `ArdaCore` fail-closes every artifact path to non-empty canonical `/`-delimited segments (neither `.` nor `..`, no leading/trailing ASCII whitespace, printable ASCII `32..126` excluding `/`, `:`, `\`) so string uniqueness matches filesystem identity 1:1.
 
-Additionally, `Execution.Read.check` reports all four deliverables as `notRun` (`library_not_run=4`) because Issue `#5` delivers the pure `ArdaCore` library only; CLI executable reachability (`Execution.Read.checkStrict`) will be wired when `ArdaCLI` lands in Issue `#6`.
+End-to-end execution reachability is verified via `Execution.Read.checkStrict` against the `arda` native executable (`ArdaSpecification/Execution.lean`), confirming `executed=4`, `library_not_run=0`, and `awaiting=0` across all four `ArdaCore` deliverables.
 
 ## Running Checks
 

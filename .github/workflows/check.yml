@@ -26,6 +26,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Install SQLite development library
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+
       - name: Ensure origin/main ref exists for merge-base checks
         shell: bash
         run: |
@@ -34,26 +42,51 @@ jobs:
             git fetch --no-tags origin main:refs/remotes/origin/main
           fi
 
-      - name: Validate plugin structure, docs, links, JSON, and public hygiene
+      - name: Validate plugin structure, launcher, docs, links, JSON, and public hygiene
         shell: bash
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          sh -n scripts/check-docs.sh
-          shellcheck scripts/check-docs.sh
-          jq empty plugin.json .no-comments.json comment-ratchet.json .regula-allow.json specification/.regula-allow.json lake-manifest.json specification/lake-manifest.json
+          sh -n scripts/arda.sh scripts/check-docs.sh
+          shellcheck scripts/arda.sh scripts/check-docs.sh
+          jq empty plugin.json .no-comments.json comment-ratchet.json .regula-allow.json specification/.regula-allow.json lake-manifest.json c/lake-manifest.json specification/lake-manifest.json
           sh scripts/check-docs.sh
 
       - name: Install Lean from lean-toolchain with SHA-256 verification
         uses: ./.github/actions/install-lean
 
-      - name: Build ArdaCore and run Regula lint
-        timeout-minutes: 10
+      - name: Build ArdaCore, run Regula lint, and build ArdaCLI native binary
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
+          if grep -rn 'import Lean' Arda/; then
+            echo "Forbidden 'import Lean' detected in Arda/" >&2
+            exit 1
+          fi
           lake build --wfail
           env -u REGULA_FULL lake lint
+          lake build --wfail ArdaCLI
+          lake build --wfail arda
+          BIN="./.lake/build/bin/arda"
+          BIN_BYTES="$(wc -c < "$BIN" | tr -d '[:space:]')"
+          echo "arda binary size: ${BIN_BYTES} bytes"
+          if [ "$BIN_BYTES" -ge 5242880 ]; then
+            echo "arda binary size ${BIN_BYTES} bytes exceeds 5 MiB (5242880 bytes) limit" >&2
+            exit 1
+          fi
+          PLUGIN_VER="$(jq -r '.version' plugin.json)"
+          CLI_VER="$(sed -n 's/^def toolVersion : String := "\([^"]*\)"$/\1/p' Arda/CLI.lean)"
+          if [ "$CLI_VER" != "$PLUGIN_VER" ]; then
+            echo "Arda/CLI.lean toolVersion '${CLI_VER}' does not match plugin.json version '${PLUGIN_VER}'" >&2
+            exit 1
+          fi
+          VER_OUT="$("$BIN" --version)"
+          echo "$VER_OUT"
+          if [[ "$VER_OUT" != "arda ${PLUGIN_VER} (Lean "*")" ]]; then
+            echo "Binary --version '${VER_OUT}' does not match plugin.json '${PLUGIN_VER}'" >&2
+            exit 1
+          fi
 
       - name: Build and verify isolated specification sub-package
         timeout-minutes: 15

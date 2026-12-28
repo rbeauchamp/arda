@@ -1,0 +1,112 @@
+module
+
+public import Arda.Json
+
+@[expose] public section
+
+namespace Arda.Store
+
+open Arda
+open Arda.Json
+
+opaque DbHandlePointed : NonemptyType
+def DbHandle : Type := DbHandlePointed.type
+instance : Nonempty DbHandle := DbHandlePointed.property
+
+opaque LockHandlePointed : NonemptyType
+def LockHandle : Type := LockHandlePointed.type
+instance : Nonempty LockHandle := LockHandlePointed.property
+
+inductive SqlParam where
+  | null
+  | int (v : Int64)
+  | text (s : String)
+
+@[extern "arda_ffi_flock_acquire"] opaque flockAcquire (path : @& String) : IO LockHandle
+@[extern "arda_ffi_flock_release"] opaque flockRelease (h : @& LockHandle) : IO Unit
+@[extern "arda_ffi_setpgid"] opaque setPgid (pid pgid : UInt32) : IO Unit
+@[extern "arda_ffi_sqlite_open"] opaque sqliteOpen (path : @& String) : IO DbHandle
+@[extern "arda_ffi_sqlite_close"] opaque sqliteClose (db : @& DbHandle) : IO Unit
+@[extern "arda_ffi_sqlite_exec"] opaque sqliteExec (db : @& DbHandle) (sql : @& String) : IO Unit
+@[extern "arda_ffi_sqlite_exec_params"] opaque sqliteExecParams (db : @& DbHandle) (sql : @& String) (params : @& Array SqlParam) : IO Unit
+@[extern "arda_ffi_sqlite_query_params"] opaque sqliteQueryParams (db : @& DbHandle) (sql : @& String) (params : @& Array SqlParam) : IO (Array (Array (Option String)))
+
+def schemaPragmas : String :=
+  "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+
+def schemaDdl : String :=
+  "CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY CHECK(length(trim(run_id)) > 0), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0), round_num INTEGER NOT NULL CHECK(round_num >= 0 AND round_num <= 3), duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0), evidence_ref TEXT NOT NULL CHECK(length(trim(evidence_ref)) > 0)) STRICT; " ++
+  "CREATE TABLE IF NOT EXISTS seeds (seed TEXT PRIMARY KEY CHECK(length(seed) >= 1 AND length(seed) <= 20 AND seed NOT GLOB '*[^0-9]*' AND (seed = '0' OR substr(seed, 1, 1) != '0') AND (length(seed) < 20 OR seed <= '18446744073709551615')), namespace TEXT NOT NULL CHECK(namespace IN ('exploratory','blind_holdout','sealed_target')), origin TEXT NOT NULL CHECK(length(trim(origin)) > 0), retired INTEGER NOT NULL CHECK(retired IN (0,1)), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0)) STRICT; " ++
+  "CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY CHECK(length(trim(source_id)) > 0), revision_pin TEXT NOT NULL CHECK(length(trim(revision_pin)) > 0), state TEXT NOT NULL CHECK(state IN ('unread','abstract_only','read_verified')), provenance_sha256 TEXT, inspected_span TEXT, predates_claim INTEGER NOT NULL CHECK(predates_claim IN (0,1)), CHECK((state = 'read_verified' AND provenance_sha256 IS NOT NULL AND length(provenance_sha256) = 64 AND provenance_sha256 NOT GLOB '*[^0-9a-f]*' AND inspected_span IS NOT NULL AND length(trim(inspected_span)) > 0) OR (state != 'read_verified' AND provenance_sha256 IS NULL AND inspected_span IS NULL))) STRICT;"
+
+def ignoring (act : IO Unit) : IO Unit :=
+  try act catch _ => pure ()
+
+def withWriteTx {α : Type} (dbPath : String) (action : DbHandle → IO (Bool × α)) : IO α := do
+  let lock ← flockAcquire (dbPath ++ ".lock")
+  try
+    let db ← sqliteOpen dbPath
+    try
+      sqliteExec db schemaPragmas
+      sqliteExec db schemaDdl
+      sqliteExec db "BEGIN IMMEDIATE;"
+      let res ← try
+        let (commit, val) ← action db
+        if commit then sqliteExec db "COMMIT;" else sqliteExec db "ROLLBACK;"
+        pure val
+      catch err =>
+        ignoring (sqliteExec db "ROLLBACK;")
+        throw err
+      return res
+    finally ignoring (sqliteClose db)
+  finally ignoring (flockRelease lock)
+
+def withReadDb {α : Type} (dbPath : String) (action : DbHandle → IO α) : IO α := do
+  unless ← (System.FilePath.mk dbPath).pathExists do throw <| IO.userError s!"database does not exist: {dbPath}"
+  let db ← sqliteOpen dbPath
+  try
+    sqliteExec db schemaPragmas
+    sqliteExec db schemaDdl
+    action db
+  finally ignoring (sqliteClose db)
+
+def loadSeeds (db : DbHandle) : IO (List SeedEntry × List UInt64) := do
+  let rows ← sqliteQueryParams db "SELECT seed, namespace, origin, retired FROM seeds ORDER BY length(seed), seed;" #[]
+  let mut active : List SeedEntry := []
+  let mut retired : List UInt64 := []
+  for row in rows do
+    match row.toList with
+    | [some seedStr, some nsStr, some origin, some retStr] =>
+      let seed ← IO.ofExcept (parseCanonicalUInt64 seedStr)
+      let ns ← IO.ofExcept (parseNamespaceStr nsStr)
+      if retStr == "1" then retired := retired ++ [seed]
+      else if retStr == "0" then active := active ++ [{ seed, seedNamespace := ns, origin }]
+      else throw <| IO.userError s!"invalid retired flag '{retStr}'"
+    | _ => throw <| IO.userError "corrupt seeds row"
+  return (active, retired)
+
+def insertSeed (db : DbHandle) (entry : SeedEntry) (retired : Bool) (campaignId : String) : IO Unit :=
+  sqliteExecParams db "INSERT INTO seeds (seed, namespace, origin, retired, campaign_id) VALUES (?, ?, ?, ?, ?);"
+    #[.text (toString entry.seed), .text (formatNamespace entry.seedNamespace), .text entry.origin, .int (if retired then 1 else 0), .text campaignId]
+
+def loadSources (db : DbHandle) : IO (List PriorArtRecord) := do
+  let rows ← sqliteQueryParams db "SELECT source_id, revision_pin, state, provenance_sha256, inspected_span, predates_claim FROM sources ORDER BY source_id;" #[]
+  let mut acc : List PriorArtRecord := []
+  for row in rows do
+    match row.toList with
+    | [some sid, some pin, some stStr, sha?, span?, some predStr] =>
+      let state ← IO.ofExcept (parsePriorArtStateStr stStr)
+      let predatesClaim ← if predStr == "1" then pure true else if predStr == "0" then pure false else throw <| IO.userError s!"invalid predates_claim '{predStr}'"
+      acc := acc ++ [{ sourceId := sid, revisionPin := pin, state, provenanceSha256 := sha?, inspectedSpan := span?, predatesClaim }]
+    | _ => throw <| IO.userError "corrupt sources row"
+  return acc
+
+def upsertSource (db : DbHandle) (r : PriorArtRecord) : IO Unit :=
+  sqliteExecParams db
+    "INSERT INTO sources (source_id, revision_pin, state, provenance_sha256, inspected_span, predates_claim) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET revision_pin=excluded.revision_pin, state=excluded.state, provenance_sha256=excluded.provenance_sha256, inspected_span=excluded.inspected_span, predates_claim=excluded.predates_claim;"
+    #[.text r.sourceId, .text r.revisionPin, .text (formatPriorArtState r.state),
+      match r.provenanceSha256 with | some s => .text s | none => .null,
+      match r.inspectedSpan with | some s => .text s | none => .null,
+      .int (if r.predatesClaim then 1 else 0)]
+
+end Arda.Store

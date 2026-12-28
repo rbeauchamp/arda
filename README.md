@@ -11,7 +11,7 @@ Built directly on the stable public contract in [`INTENT.md`](INTENT.md) and its
 - **External scientific collaborator, never self-improving:** Investigates strictly external target projects (starting with open continual-learning challenges in [`rbeauchamp/acorn`](https://github.com/rbeauchamp/acorn)) through read-only inspection under default-deny sealed-sphere exclusions, stopping cleanly at a reproducible **Handoff Package** before target adoption or integration.
 - **Monotonic primary-source prior art & honest novelty:** Pins every plausible predating source to an immutable revision (`Unread -> Abstract-Only -> Read-Verified` with full-source Primary Provenance), keeps overlapping discovery claims `Unresolved` while any plausible predating source remains unread, and rejects parameter retuning or inert extensions as structural novelty.
 - **0-bit one-shot blind holdouts & clean-room paired blind review:** Retires spent blind holdouts permanently across campaigns with zero exploratory feedback, requires an independent `Machine-Checked` universal proof for purely deductive discoveries, excludes author framing and confidence estimates from complete-ledger **Referee Packets**, and triggers irreversible `Terminal Halt` on gaming or contamination.
-- **Three-way honest outcomes & earned complexity:** Certifies **Verified Discovery Candidates** (`>= 2` distinct blind referees), **Proved Obstructions or Negative Lessons** (`>= 1` referee, with every falsified or unresolved hypothesis published verbatim), and **Verified Prior-Art Baselines** (`>= 1` referee)—pairing plain Markdown campaign templates with a minimal, pure, formally checked Lean 4 validation library ([`ArdaCore`](specification/README.md)) earned from real campaign friction, with zero Python, Go, Rust, or JS/TS framework code and a thin CLI wrapper deferred until needed.
+- **Three-way honest outcomes & earned complexity:** Certifies **Verified Discovery Candidates** (`>= 2` distinct blind referees), **Proved Obstructions or Negative Lessons** (`>= 1` referee, with every falsified or unresolved hypothesis published verbatim), and **Verified Prior-Art Baselines** (`>= 1` referee)—pairing plain Markdown campaign templates with a minimal, pure, formally checked Lean 4 validation library ([`ArdaCore`](specification/README.md)) and a thin `< 5 MiB` native CLI shell (`scripts/arda.sh`) backed by a 3-table SQLite WAL store and `< 250`-LOC `0%`-logic C FFI, with zero Python, Go, Rust, or JS/TS framework code.
 
 ## Quick Install
 
@@ -36,6 +36,17 @@ agy plugin uninstall arda && agy plugin install https://github.com/rbeauchamp/ar
 
 ```text
 /arda Start a research campaign on an external target project with a Campaign Remit and Prior-Art Ledger
+```
+
+- **Native CLI (`scripts/arda.sh`):** Downloads and caches the SHA-256-verified (and SLSA-attested when `gh` is authenticated) release binary for `darwin-arm64` or `linux-x86_64`, or uses a local `lake build --wfail arda` binary in a source checkout:
+
+```sh
+scripts/arda.sh --version
+scripts/arda.sh seeds allocate --db campaign.sqlite --namespace exploratory --origin sweep-1 --campaign camp-1 --count 5
+scripts/arda.sh sources upsert --db campaign.sqlite --audit prior-art-audit.json
+scripts/arda.sh check --outcome outcome-proposal.json
+scripts/arda.sh referee stage --manifest stage-manifest.json --source-dir ./frozen --out-dir ./referee-pkt-01
+scripts/arda.sh referee unseal --verdicts-dir ./sealed-verdicts --min-referees 2
 ```
 
 ## Learn More & License

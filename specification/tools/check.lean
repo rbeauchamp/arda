@@ -325,7 +325,7 @@ public unsafe def main (args : List String) : IO Unit := do
      , { module := `ArdaSpecification, importAll := true } ]
   let env ← importModules mods {} (loadExts := true)
   let ctx : Core.Context := { fileName := "<check>", fileMap := default }
-  let ((implCountDecls, auditCount, implCount, awaitingCount, reqCount, casesCount, notRunCount, axCount), _) ←
+  let ((implCountDecls, auditCount, implCount, awaitingCount, reqCount, casesCount, execCount, notRunCount, axCount), _) ←
       (Meta.MetaM.run' (do
     let impl ← implDecls (← getEnv)
     for recName in recordNames do
@@ -360,12 +360,18 @@ public unsafe def main (args : List String) : IO Unit := do
     unless required.casesComparisons.length == recordNames.length do
       throwError "expected {recordNames.length} concrete-cases blind comparisons, got {required.casesComparisons.length}"
     checkRequiredMembership built required.theorems
-    let executed ← Execution.Read.check built exes
+    let executed ← Execution.Read.checkStrict built exes
     unless executed.findings.isEmpty do
       throwError "execution findings: {repr executed.findings}"
+    unless executed.notRun.isEmpty do
+      throwError "deliverables not claimed by any executable: {repr executed.notRun}"
+    unless executed.reached.length == recordNames.length do
+      throwError "execution count mismatch: expected {recordNames.length}, got {executed.reached.length}"
+    unless executed.reached.all (fun (_, exe, _) => exe == `arda) do
+      throwError "unexpected executable in execution report: {repr executed.reached}"
     let axCount ← checkAxioms built
     pure (impl.length, auditTargets.length, implemented.implementations.length,
       implemented.awaiting.length, required.theorems.length,
-      required.casesComparisons.length, executed.notRun.length, axCount)
-    : Meta.MetaM (Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat))).toIO ctx { env := env }
-  IO.println s!"spec-check ok: records={recordNames.length} impl_excluded={implCountDecls} code_audited={auditCount} implemented={implCount} awaiting={awaitingCount} required_theorems={reqCount} blind_cases_records={casesCount} library_not_run={notRunCount} axiom_checked={axCount}"
+      required.casesComparisons.length, executed.reached.length, executed.notRun.length, axCount)
+    : Meta.MetaM (Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat))).toIO ctx { env := env }
+  IO.println s!"spec-check ok: records={recordNames.length} impl_excluded={implCountDecls} code_audited={auditCount} implemented={implCount} awaiting={awaitingCount} required_theorems={reqCount} blind_cases_records={casesCount} executed={execCount} library_not_run={notRunCount} axiom_checked={axCount}"
