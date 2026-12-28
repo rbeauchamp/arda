@@ -38,5 +38,4 @@ roots = ["Arda.Sha256", "Arda.Json", "Arda.Store", "Arda.CLI"]
 [[lean_exe]]
 name = "arda"
 root = "Arda.Main"
-moreLinkObjs = ["arda_ffi/arda_ffi_o"]
-moreLinkLibs = ["arda_ffi/sqlite3_lib"]
+moreLinkObjs = ["arda_ffi/arda_ffi_o", "arda_ffi/sqlite3_lib", "arda_ffi/sqlite3_link_flag"]
