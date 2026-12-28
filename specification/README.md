@@ -16,7 +16,7 @@ All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, ze
 
 - **Pure implementation logic (`476` LOC, within Issue `#5`'s `< 600` pure implementation LOC estimate):** `Arda.lean` (`7`), `Arda/Seed.lean` (`74`), `Arda/Source.lean` (`102`), `Arda/Campaign.lean` (`144`), and `Arda/Hygiene.lean` (`149`).
 - **Closed domain ADTs (`318` LOC):** `Arda/Types.lean` (`318` LOC, expanded during Step 3 to make the six blind-audit invariants structural in the type layer).
-- **Combined `ArdaCore` total:** `794` LOC across all six root library files (`Arda.lean` + `Arda/*.lean`).
+- **Combined `ArdaCore` total:** `794` LOC across the six `ArdaCore` library files (`Arda.lean` and `Arda/{Types,Seed,Source,Campaign,Hygiene}.lean`).
 
 ## Modules & Obligations
 
@@ -51,7 +51,7 @@ Four explicit design boundaries remain and are proved as formal separations in `
 
 - **Zero seed (`0 : UInt64`):** `BlindSecondModel` requires `minSeed > 0` (`seeds_compare_zero_seed_separation`), whereas `ArdaCore` permits any `UInt64` value so long as disjointness and monotonic holdout retirement hold (`INTENT.md` does not forbid `0`).
 - **Objective domain-wide `Zero-Unread` oracle:** `BlindSecondModel` models domain-wide literature completeness via an abstract external predicate `plausiblePredating` (`priorArt_compare_objective_zero_unread_boundary_separation`). Because `ArdaCore` is a pure local validator with zero network I/O, `validatePriorArt` mechanically verifies the local ledger and non-blank `searchScope`; objective domain-wide completeness outside the local ledger remains an explicit external boundary audited by Blind Referees.
-- **Closed canonical external-target grammar:** `BlindSecondModel` admits arbitrary non-blank target strings such as HTTPS URLs (`outcome_compare_non_canonical_target_separation`), whereas `ArdaCore` fail-closes `targetProject` to a single slug `[A-Za-z0-9._-]+` or `owner/repo` `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+` (each segment neither `.` nor `..` and not ending in `.git` case-insensitively) while forbidding case-insensitive `arda` and `rbeauchamp/arda`; URL-to-canonical-slug normalization belongs to the future CLI shell.
+- **Closed canonical external-target grammar:** `BlindSecondModel` admits arbitrary non-blank target strings such as HTTPS URLs (`outcome_compare_non_canonical_target_separation`), whereas `ArdaCore` fail-closes `targetProject` to a single slug `[A-Za-z0-9._-]+` or `owner/repo` `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+` (each segment neither `.` nor `..` and not ending in `.git` case-insensitively) while forbidding case-insensitive `arda` and `rbeauchamp/arda`; URL-to-canonical-slug normalization lives in the `ArdaCLI` shell (`Arda.Json.normalizeExternalTarget`).
 - **Closed canonical relative segment paths:** `BlindSecondModel` admits POSIX path aliases such as `./remit.md` (`cleanRoom_compare_dot_slash_alias_separation`), whereas `ArdaCore` fail-closes every artifact path to non-empty canonical `/`-delimited segments (neither `.` nor `..`, no leading/trailing ASCII whitespace, printable ASCII `32..126` excluding `/`, `:`, `\`) so string uniqueness matches filesystem identity 1:1.
 
 End-to-end execution reachability is verified via `Execution.Read.checkStrict` against the `arda` native executable (`ArdaSpecification/Execution.lean`), confirming `executed=4`, `library_not_run=0`, and `awaiting=0` across all four `ArdaCore` deliverables.
