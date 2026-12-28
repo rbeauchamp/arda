@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+  workflow_dispatch:
 
 permissions: {}
 
@@ -15,23 +16,115 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
-      - name: Checkout repository
+      - name: Checkout repository with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate plugin structure, docs, links, and public hygiene
+      - name: Ensure origin/main ref exists for merge-base checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git rev-parse --verify --quiet 'origin/main^{commit}'; then
+            git fetch --no-tags origin main:refs/remotes/origin/main
+          fi
+
+      - name: Validate plugin structure, docs, links, JSON, and public hygiene
         shell: bash
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          start_ts=$(date +%s)
           sh -n scripts/check-docs.sh
           shellcheck scripts/check-docs.sh
+          jq empty plugin.json .no-comments.json comment-ratchet.json .regula-allow.json specification/.regula-allow.json lake-manifest.json specification/lake-manifest.json
           sh scripts/check-docs.sh
-          elapsed=$(( $(date +%s) - start_ts ))
-          printf '### Check Summary\n\n- `scripts/check-docs.sh`, `shellcheck`, and plugin structure checks: PASS (%ss)\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Lean from lean-toolchain with SHA-256 verification
+        uses: ./.github/actions/install-lean
+
+      - name: Build ArdaCore and run Regula lint
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake build --wfail
+          env -u REGULA_FULL lake lint
+
+      - name: Build and verify isolated specification sub-package
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd specification
+          lake build --wfail
+          env -u REGULA_FULL lake lint
+          lake build --wfail spec-check
+          lake exe spec-check
+
+      - name: Enforce zero Lean comments with SHA-256-verified lean-no-comments
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f no-comments.pin && test ! -L no-comments.pin
+          NC_VER=""
+          NC_DARWIN_SHA=""
+          NC_LINUX_SHA=""
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              VERSION=*)
+                [ -z "$NC_VER" ] || { echo "Duplicate VERSION in no-comments.pin" >&2; exit 1; }
+                NC_VER="${line#VERSION=}" ;;
+              DARWIN_ARM64_SHA256=*)
+                [ -z "$NC_DARWIN_SHA" ] || { echo "Duplicate DARWIN_ARM64_SHA256 in no-comments.pin" >&2; exit 1; }
+                NC_DARWIN_SHA="${line#DARWIN_ARM64_SHA256=}" ;;
+              LINUX_X86_64_SHA256=*)
+                [ -z "$NC_LINUX_SHA" ] || { echo "Duplicate LINUX_X86_64_SHA256 in no-comments.pin" >&2; exit 1; }
+                NC_LINUX_SHA="${line#LINUX_X86_64_SHA256=}" ;;
+              *)
+                echo "Unexpected line in no-comments.pin: $line" >&2
+                exit 1 ;;
+            esac
+          done < no-comments.pin
+          if [[ ! "$NC_VER" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid VERSION in no-comments.pin: $NC_VER" >&2
+            exit 1
+          fi
+          if [[ ! "$NC_DARWIN_SHA" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$NC_LINUX_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Invalid SHA-256 digest in no-comments.pin" >&2
+            exit 1
+          fi
+          OS="$(uname -s)"
+          ARCH="$(uname -m)"
+          if [ "$OS" = "Linux" ] && [ "$ARCH" = "x86_64" ]; then
+            NC_ASSET="no-comments-linux-x86_64"
+            NC_SHA="$NC_LINUX_SHA"
+          elif [ "$OS" = "Darwin" ] && [ "$ARCH" = "arm64" ]; then
+            NC_ASSET="no-comments-darwin-arm64"
+            NC_SHA="$NC_DARWIN_SHA"
+          else
+            echo "Unsupported runner platform: ${OS}/${ARCH}" >&2
+            exit 1
+          fi
+          NC_BIN="${RUNNER_TEMP}/no-comments"
+          curl -sSfL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 \
+            -o "$NC_BIN" \
+            "https://github.com/rbeauchamp/lean-no-comments/releases/download/${NC_VER}/${NC_ASSET}"
+          if [ "$OS" = "Linux" ]; then
+            printf '%s  %s\n' "$NC_SHA" "$NC_BIN" | sha256sum --check --strict
+          else
+            printf '%s  %s\n' "$NC_SHA" "$NC_BIN" | shasum -a 256 -c -
+          fi
+          chmod 0755 "$NC_BIN"
+          if git cat-file -e 'origin/main:comment-ratchet.json' 2>/dev/null; then
+            "$NC_BIN" check --base-ref origin/main
+          else
+            "$NC_BIN" check --base-ref origin/main --bootstrap
+          fi
+          INV_OUT="$("$NC_BIN" inventory)"
+          printf '%s\n' "$INV_OUT"
+          grep -Fq "0 comment(s), 0 line(s)" <<< "$INV_OUT"

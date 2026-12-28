@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "allow": [
+    {
+      "rule": "RG3010",
+      "module": "Arda",
+      "imported": "Arda.Types",
+      "reason": "Top-level Arda library barrel intentionally re-exports Arda.Types for downstream Lean importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "Arda",
+      "imported": "Arda.Seed",
+      "reason": "Top-level Arda library barrel intentionally re-exports Arda.Seed for downstream Lean importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "Arda",
+      "imported": "Arda.Source",
+      "reason": "Top-level Arda library barrel intentionally re-exports Arda.Source for downstream Lean importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "Arda",
+      "imported": "Arda.Campaign",
+      "reason": "Top-level Arda library barrel intentionally re-exports Arda.Campaign for downstream Lean importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "Arda",
+      "imported": "Arda.Hygiene",
+      "reason": "Top-level Arda library barrel intentionally re-exports Arda.Hygiene for downstream Lean importers."
+    }
+  ]
+}

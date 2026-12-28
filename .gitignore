@@ -1,5 +1,6 @@
 .DS_Store
-.lake/
+/.lake/
+/specification/.lake/
 *.swp
 *.swo
 *~

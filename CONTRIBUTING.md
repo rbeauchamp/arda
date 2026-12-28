@@ -24,7 +24,7 @@ Every pull request must preserve the clean boundary between stable public intent
 3. **Research syntheses and lab notebook live under `docs/research/`:** Primary-source literature reviews, tool evaluations, architecture blueprints, statistical protocols, proving-ground playbooks, and honest negative lessons belong under `docs/research/` (or future topic-scoped directories under `docs/`), always marking unread sources explicitly rather than guessing from abstracts or titles.
 4. **External non-self-improvement boundary:** `arda` researches strictly external target projects (starting with `rbeauchamp/acorn`) through read-only inspection and stops cleanly at a reproducible **Handoff Package** before target-project adoption or integration.
 5. **Strict Antigravity plugin validity:** `agy plugin validate --strict .` must exit `0` with zero errors and zero warnings. Never add a repository-root `AGENTS.md`; keep the portable always-on campaign rule in [rules/AGENTS.md](rules/AGENTS.md) (without YAML frontmatter) and repository contributor/agent instructions here in `CONTRIBUTING.md`.
-6. **Zero-software default & optional future Lean 4 standard:** `arda` currently ships zero custom-authored general-purpose software (never commit `.py`, Go, Rust, JS, or TS files without explicit owner approval). Whenever measured multi-campaign friction justifies small compiled control-plane utilities in the future, author all general-purpose logic strictly in **Lean 4** (pure, immutable functional core with zero I/O or ambient state separated from a minimal logic-free shell) verified with machine-checked proofs via [`rbeauchamp/regula`](https://github.com/rbeauchamp/regula), [`rbeauchamp/lean-intent`](https://github.com/rbeauchamp/lean-intent), and [`rbeauchamp/lean-no-comments`](https://github.com/rbeauchamp/lean-no-comments)—**tests are forbidden as correctness evidence** (`policy: forbid`).
+6. **Pure Lean 4 `ArdaCore` standard & zero non-Lean software:** Never commit `.py`, Go, Rust, JS, or TS files without explicit owner approval. All compiled control-plane logic lives strictly in **Lean 4** (`ArdaCore`: pure, immutable `Init`/`Std` functional core with zero `import Lean`, zero I/O, and zero ambient state, separated from any future minimal logic-free CLI shell) verified with machine-checked intent-first proofs via [`rbeauchamp/regula`](https://github.com/rbeauchamp/regula), [`rbeauchamp/lean-intent`](https://github.com/rbeauchamp/lean-intent) (isolated inside [specification/](specification/README.md)), and [`rbeauchamp/lean-no-comments`](https://github.com/rbeauchamp/lean-no-comments) (zero Lean comments)—**tests are forbidden as correctness evidence** (`policy: forbid`).
 
 ## Local Verification Commands
 
@@ -35,9 +35,12 @@ agy plugin validate --strict .
 sh -n scripts/check-docs.sh
 shellcheck scripts/check-docs.sh
 sh scripts/check-docs.sh
+lake build --wfail
+env -u REGULA_FULL lake lint
+(cd specification && lake build --wfail && env -u REGULA_FULL lake lint && lake build --wfail spec-check && lake exe spec-check)
 ```
 
-See [SPEC.md §5](SPEC.md#5-repository-verification-checks) for the exact checks enforced by these commands and [`.github/workflows/check.yml`](.github/workflows/check.yml).
+Also enforce zero Lean comments with the pinned `no-comments` binary declared in [no-comments.pin](no-comments.pin). See [SPEC.md §5](SPEC.md#5-repository-verification-checks) for the exact checks enforced by these commands and [`.github/workflows/check.yml`](.github/workflows/check.yml).
 
 ## Documentation SSOT Ownership Map
 
@@ -48,7 +51,8 @@ Each documentation file owns one distinct responsibility and links rather than c
 | [README.md](README.md) | Accessible-first overview, one-step Antigravity plugin install/update, `/arda` usage, and outbound links |
 | [INTENT.md](INTENT.md) | Implementation-independent Owner Contract, preconditions, postconditions, core invariants, and Radical Simplicity |
 | [docs/concepts/domain-model.md](docs/concepts/domain-model.md) | Formal Halpin ORM 2 conceptual domain model, legal/illegal population counterexamples, and orthogonal lifecycle state machines |
-| [SPEC.md](SPEC.md) | Operational specification, contract-to-plugin traceability, artifact contracts, clean-room referee isolation, repo checks, and workflow-only Trusted Computing Base |
+| [SPEC.md](SPEC.md) | Operational specification, contract-to-plugin/core traceability, artifact contracts, clean-room referee isolation, repo checks, and Trusted Computing Base |
+| [specification/README.md](specification/README.md) | Isolated `ArdaSpecification` intent-first records, adequacy/comparison/refinement architecture, and honest attribution |
 | [rules/AGENTS.md](rules/AGENTS.md) | Compact always-on portable plugin trigger gate, Permanent Two-Rule Human Floor, and non-negotiable campaign guardrails (no YAML frontmatter) |
 | [skills/arda/SKILL.md](skills/arda/SKILL.md) | Active step-by-step research campaign workflow and reusable Markdown templates under `skills/arda/templates/` |
 | [docs/research/autonomous-rd-landscape-and-architecture.md](docs/research/autonomous-rd-landscape-and-architecture.md) | Evolving primary-source research syntheses, tool evaluations, proving-ground playbooks, and open lab notebook |
