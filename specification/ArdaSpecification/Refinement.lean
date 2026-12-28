@@ -672,11 +672,38 @@ theorem campaign_dropLeadingWs_eq (cs : List Char) :
   | nil => rfl
   | cons c rest ih => simp [Arda.Campaign.dropLeadingWs, Records.dropLeadingWs, ih]
 
+theorem campaign_dropLeadingSlash_eq (cs : List Char) :
+    Arda.Campaign.dropLeadingSlash cs = Records.dropLeadingSlash cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih =>
+    by_cases hc : c = '/'
+    · subst hc; simp [Arda.Campaign.dropLeadingSlash, Records.dropLeadingSlash, ih]
+    · have h1 : Arda.Campaign.dropLeadingSlash (c :: rest) = c :: rest := by
+        conv => lhs; unfold Arda.Campaign.dropLeadingSlash
+        split <;> rename_i heq
+        · exfalso; exact hc (List.cons.inj heq).1
+        · rfl
+      have h2 : Records.dropLeadingSlash (c :: rest) = c :: rest := by
+        conv => lhs; unfold Records.dropLeadingSlash
+        split <;> rename_i heq
+        · exfalso; exact hc (List.cons.inj heq).1
+        · rfl
+      rw [h1, h2]
+
+theorem campaign_stripTrailingDotGit_eq (cs : List Char) :
+    Arda.Campaign.stripTrailingDotGit cs = Records.stripTrailingDotGit cs := by
+  unfold Arda.Campaign.stripTrailingDotGit Records.stripTrailingDotGit
+  cases cs.reverse <;> rfl
+
 theorem campaign_isArdaTarget_iff (s : String) :
     Arda.Campaign.isArdaTarget s = true ↔ IsArdaTarget s := by
-  unfold Arda.Campaign.isArdaTarget Arda.Campaign.normLowerChars IsArdaTarget Records.normLowerChars
-  rw [campaign_dropLeadingWs_eq, campaign_dropLeadingWs_eq]
-  simp only [Bool.or_eq_true, beq_iff_eq]
+  unfold Arda.Campaign.isArdaTarget Arda.Campaign.canonicalTargetChars
+    IsArdaTarget Records.normLowerChars Arda.Campaign.ardaTargetSpellings Records.ardaTargetSpellings
+  dsimp only
+  rw [campaign_dropLeadingWs_eq, campaign_dropLeadingWs_eq,
+    campaign_dropLeadingSlash_eq, campaign_stripTrailingDotGit_eq, campaign_dropLeadingSlash_eq]
+  exact List.contains_iff_mem
 
 theorem campaign_requiredMinReferees_eq (o : OutcomeKind) :
     Arda.Campaign.requiredMinReferees o = Records.requiredMinReferees o := by
@@ -690,8 +717,8 @@ theorem campaign_isQualifyingStatus_iff (o : OutcomeKind) (s : EpistemicStatus) 
     Arda.Campaign.isQualifyingStatus o s = true ↔ QualifyingStatusFor o s := by
   cases o <;> simp [Arda.Campaign.isQualifyingStatus, QualifyingStatusFor, Bool.or_eq_true, beq_iff_eq, or_assoc]
 
-theorem campaign_finalPacketReviews_eq (p : CampaignOutcomeProposal) :
-    Arda.Campaign.finalPacketReviews p = Records.finalPacketReviews p := rfl
+theorem campaign_acceptedFinalPacketReviews_eq (p : CampaignOutcomeProposal) :
+    Arda.Campaign.acceptedFinalPacketReviews p = Records.acceptedFinalPacketReviews p := rfl
 
 theorem campaign_isValidDiscoveryConfirmation_iff (p : CampaignOutcomeProposal) :
     Arda.Campaign.isValidDiscoveryConfirmation p = true ↔ ValidDiscoveryConfirmation p := by
@@ -723,11 +750,11 @@ theorem governanceErrors_eq_nil_iff (p : CampaignOutcomeProposal) :
         (r.verdict ≠ .repairableDefect → r.openDefectIds = [])) ∧
       (∀ r ∈ p.governance.reviews, r.packetId = p.governance.finalPacketId → r.verdict = .accepted) ∧
       (∀ r ∈ p.governance.reviews, ∀ d ∈ r.openDefectIds, d ∈ p.governance.resolvedDefectIds) ∧
-      (Records.finalPacketReviews p).length ≥ Records.requiredMinReferees p.claim.proposedOutcome := by
+      (Records.acceptedFinalPacketReviews p).length ≥ Records.requiredMinReferees p.claim.proposedOutcome := by
   unfold Arda.Campaign.governanceErrors
   simp only [List.append_eq_nil_iff, count_dup_filterMap_eq_nil_iff]
   simp only [filterMap_eq_nil_iff, flatMap_eq_nil_iff, List.append_eq_nil_iff,
-    campaign_finalPacketReviews_eq, campaign_requiredMinReferees_eq]
+    campaign_acceptedFinalPacketReviews_eq, campaign_requiredMinReferees_eq]
   have htnb : (if hasNonWhitespace p.governance.targetProject = true then [] else [OutcomeGovernanceError.blankTargetProject]) = [] ↔
       HasNonWhitespace p.governance.targetProject := by
     rw [← hasNonWhitespace_eq_true_iff]; cases hasNonWhitespace p.governance.targetProject <;> simp
@@ -778,11 +805,11 @@ theorem governanceErrors_eq_nil_iff (p : CampaignOutcomeProposal) :
   have hfp : (if hasNonWhitespace p.governance.finalPacketId = true then [] else [OutcomeGovernanceError.blankFinalPacketId]) = [] ↔
       HasNonWhitespace p.governance.finalPacketId := by
     rw [← hasNonWhitespace_eq_true_iff]; cases hasNonWhitespace p.governance.finalPacketId <;> simp
-  have hmin : (if (Records.finalPacketReviews p).length < Records.requiredMinReferees p.claim.proposedOutcome then
+  have hmin : (if (Records.acceptedFinalPacketReviews p).length < Records.requiredMinReferees p.claim.proposedOutcome then
       [OutcomeGovernanceError.insufficientAcceptedReferees
-        (Records.requiredMinReferees p.claim.proposedOutcome) (Records.finalPacketReviews p).length] else []) = [] ↔
-      (Records.finalPacketReviews p).length ≥ Records.requiredMinReferees p.claim.proposedOutcome := by
-    by_cases h : (Records.finalPacketReviews p).length < Records.requiredMinReferees p.claim.proposedOutcome
+        (Records.requiredMinReferees p.claim.proposedOutcome) (Records.acceptedFinalPacketReviews p).length] else []) = [] ↔
+      (Records.acceptedFinalPacketReviews p).length ≥ Records.requiredMinReferees p.claim.proposedOutcome := by
+    by_cases h : (Records.acceptedFinalPacketReviews p).length < Records.requiredMinReferees p.claim.proposedOutcome
     · simp [h]
     · simp [h]; omega
   rw [htnb, htself, hact, hint, hanb, hauth, hinv, hdisj, hfp, hmin]
@@ -996,7 +1023,7 @@ theorem governanceErrors_sound (p : CampaignOutcomeProposal) {err : OutcomeGover
   · split at hmin
     · next hlt =>
       rw [List.mem_singleton.mp hmin]
-      rw [campaign_finalPacketReviews_eq, campaign_requiredMinReferees_eq] at hlt ⊢
+      rw [campaign_acceptedFinalPacketReviews_eq, campaign_requiredMinReferees_eq] at hlt ⊢
       exact .insufficientAcceptedReferees hlt
     · cases hmin
 
@@ -1298,8 +1325,21 @@ theorem hygiene_containsMarkerCI_iff (mk txt : String) :
 theorem hygiene_isSafeRelativePath_iff (p : String) :
     Arda.Hygiene.isSafeRelativePath p = true ↔ SafeRelativePath p := by
   unfold Arda.Hygiene.isSafeRelativePath SafeRelativePath
+  dsimp only
   simp only [Bool.and_eq_true, hasNonWhitespace_eq_true_iff, bne_iff_ne, ne_eq,
-    Bool.not_eq_true', List.all_eq_true, hygiene_localPathMarkers_eq]
+    Bool.not_eq_true', List.all_eq_true, decide_eq_true_eq, hygiene_localPathMarkers_eq]
+  have hhead : (p.toList.head?.map fun x => !x.isWhitespace).getD true = true ↔
+      ∀ c, p.toList.head? = some c → c.isWhitespace = false := by
+    cases p.toList.head? with
+    | none => simp
+    | some c => simp
+  have hlast : (p.toList.reverse.head?.map fun x => !x.isWhitespace).getD true = true ↔
+      ∀ c, p.toList.reverse.head? = some c → c.isWhitespace = false := by
+    cases p.toList.reverse.head? with
+    | none => simp
+    | some c => simp
+  have hcolon : p.toList.contains ':' = false ↔ ':' ∉ p.toList := by
+    by_cases h : ':' ∈ p.toList <;> simp [h]
   have h1 : Arda.Hygiene.containsMarkerCI ".." p = false ↔ ¬ ContainsMarker ".." p := by
     rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI ".." p <;> simp
   have h2 : Arda.Hygiene.containsMarkerCI "\\" p = false ↔ ¬ ContainsMarker "\\" p := by
@@ -1308,7 +1348,7 @@ theorem hygiene_isSafeRelativePath_iff (p : String) :
       ∀ mk ∈ Records.localPathMarkers, ¬ ContainsMarker mk p := by
     refine forall₂_congr fun mk _ => ?_
     rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI mk p <;> simp
-  rw [h1, h2, h3]
+  rw [hhead, hlast, hcolon, h1, h2, h3]
   simp only [and_assoc]
 
 theorem hygiene_isAllowedArtifactKind_iff (sk : StageKind) (ak : ArtifactKind) :

@@ -125,6 +125,7 @@ noncomputable def validateCampaignOutcomeRequired : Required validateCampaignOut
     , ⟨validateCampaignOutcome_refuses_failed_holdout_discovery⟩
     , ⟨validateCampaignOutcome_refuses_non_structural_discovery⟩
     , ⟨validateCampaignOutcome_refuses_unresolved_prior_defect⟩
+    , ⟨validateCampaignOutcome_refuses_arda_url_and_git_suffix⟩
     , ⟨validateCampaignOutcome_meets⟩
     , ⟨validateCampaignOutcome_fulfilled⟩
     , ⟨validateCampaignOutcome_refines⟩ ]
@@ -170,6 +171,7 @@ noncomputable def validateCleanRoomRequired : Required validateCleanRoomDelivera
     , ⟨validateCleanRoom_refuses_artifact_integrity_mismatch⟩
     , ⟨validateCleanRoom_refuses_compute_ledger_mismatch⟩
     , ⟨validateCleanRoom_refuses_compute_budget_exceeded⟩
+    , ⟨validateCleanRoom_refuses_unsafe_path_bypasses⟩
     , ⟨validateCleanRoom_meets⟩
     , ⟨validateCleanRoom_fulfilled⟩
     , ⟨validateCleanRoom_refines⟩ ]

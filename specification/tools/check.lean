@@ -152,6 +152,7 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateCampaignOutcome_refuses_failed_holdout_discovery
       , ``validateCampaignOutcome_refuses_non_structural_discovery
       , ``validateCampaignOutcome_refuses_unresolved_prior_defect
+      , ``validateCampaignOutcome_refuses_arda_url_and_git_suffix
       , ``validateCampaignOutcome_meets, ``validateCampaignOutcome_fulfilled
       , ``validateCampaignOutcome_refines ])
   , (``ArdaSpecification.Required.validateCleanRoomRequired,
@@ -185,6 +186,7 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateCleanRoom_refuses_artifact_integrity_mismatch
       , ``validateCleanRoom_refuses_compute_ledger_mismatch
       , ``validateCleanRoom_refuses_compute_budget_exceeded
+      , ``validateCleanRoom_refuses_unsafe_path_bypasses
       , ``validateCleanRoom_meets, ``validateCleanRoom_fulfilled, ``validateCleanRoom_refines ]) ]
 
 end ExpectedRequired
@@ -252,9 +254,9 @@ def checkAxioms (built : Array Name) : CoreM Nat := do
     throwError "discovered zero ArdaSpecification/Arda axiom targets"
   for n in targets do
     checkConstantAxioms n
-  for modName in built do
+  for modName in built ++ (`Arda.Types :: implModules).toArray do
     let some modIdx := env.getModuleIdx? modName
-      | throwError "built specification module {modName} is not imported in environment"
+      | throwError "built module {modName} is not imported in environment"
     let some modData := env.header.moduleData[modIdx.toNat]?
       | throwError "missing moduleData for {modName}"
     for ci in modData.constants do

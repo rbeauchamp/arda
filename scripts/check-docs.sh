@@ -110,7 +110,7 @@ if command -v shellcheck >/dev/null 2>&1; then
   fi
 fi
 
-forbidden_tests="$(find . -maxdepth 4 -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' \( -name 'tests' -o -name 'test' -o -name '*_test.*' -o -name '*.test.*' \) -print)"
+forbidden_tests="$(find . -maxdepth 4 -not -path './.git/*' -not -path './.lake/*' -not -path './specification/.lake/*' \( -name 'tests' -o -name 'test' -o -name '*_test.*' -o -name '*.test.*' -o -name '*Test*.lean' \) -print)"
 if [ -n "$forbidden_tests" ]; then
   printf 'ERROR: forbidden test paths found (policy: forbid):\n%s\n' "$forbidden_tests" >&2
   fail=1

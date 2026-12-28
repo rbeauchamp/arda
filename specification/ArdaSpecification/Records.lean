@@ -32,11 +32,34 @@ def dropLeadingWs : List Char → List Char
   | c :: rest => if c.isWhitespace then dropLeadingWs rest else c :: rest
   | [] => []
 
+def dropLeadingSlash : List Char → List Char
+  | '/' :: rest => dropLeadingSlash rest
+  | cs => cs
+
+def stripTrailingDotGit (cs : List Char) : List Char :=
+  match cs.reverse with
+  | 't' :: 'i' :: 'g' :: '.' :: rest => rest.reverse
+  | _ => cs
+
 def normLowerChars (s : String) : List Char :=
-  (dropLeadingWs (dropLeadingWs s.toList).reverse).reverse.map Char.toLower
+  let trimmed := (dropLeadingWs (dropLeadingWs s.toList).reverse).reverse.map Char.toLower
+  let noSlash := (dropLeadingSlash trimmed.reverse).reverse
+  let noGit := stripTrailingDotGit noSlash
+  (dropLeadingSlash noGit.reverse).reverse
+
+def ardaTargetSpellings : List (List Char) :=
+  [ "arda".toList
+  , "rbeauchamp/arda".toList
+  , "github.com/rbeauchamp/arda".toList
+  , "https://github.com/rbeauchamp/arda".toList
+  , "http://github.com/rbeauchamp/arda".toList
+  , "git@github.com:rbeauchamp/arda".toList
+  , "ssh://git@github.com/rbeauchamp/arda".toList
+  , "ssh://git@github.com:rbeauchamp/arda".toList
+  , "git://github.com/rbeauchamp/arda".toList ]
 
 def IsArdaTarget (s : String) : Prop :=
-  normLowerChars s = "arda".toList ∨ normLowerChars s = "rbeauchamp/arda".toList
+  normLowerChars s ∈ ardaTargetSpellings
 
 def priorArtRank : PriorArtState → Nat
   | .unread => 0
@@ -90,7 +113,11 @@ def ContainsMarker (marker text : String) : Prop :=
 
 def SafeRelativePath (p : String) : Prop :=
   HasNonWhitespace p ∧
+  (∀ c ∈ p.toList, 32 ≤ c.toNat ∧ c.toNat ≠ 127) ∧
+  (∀ c, p.toList.head? = some c → c.isWhitespace = false) ∧
+  (∀ c, p.toList.reverse.head? = some c → c.isWhitespace = false) ∧
   p.toList.head? ≠ some '/' ∧
+  ':' ∉ p.toList ∧
   ¬ ContainsMarker ".." p ∧
   ¬ ContainsMarker "\\" p ∧
   ∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk p
@@ -311,8 +338,9 @@ def QualifyingStatusFor : OutcomeKind → EpistemicStatus → Prop
   | .provedObstructionOrNegativeLesson, s => s = .formallyArgued ∨ s = .machineChecked ∨ s = .falsified
   | .verifiedPriorArtBaseline, s => s = .observed ∨ s = .formallyArgued ∨ s = .machineChecked
 
-def finalPacketReviews (p : CampaignOutcomeProposal) : List BlindReviewRecord :=
-  p.governance.reviews.filter fun r => r.packetId == p.governance.finalPacketId
+def acceptedFinalPacketReviews (p : CampaignOutcomeProposal) : List BlindReviewRecord :=
+  p.governance.reviews.filter fun r =>
+    r.packetId == p.governance.finalPacketId && r.verdict == .accepted
 
 def ValidDiscoveryConfirmation (p : CampaignOutcomeProposal) : Prop :=
   match p.confirmation.confirmationMode with
@@ -346,7 +374,7 @@ def ValidCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
     (r.verdict ≠ .repairableDefect → r.openDefectIds = [])) ∧
   (∀ r ∈ p.governance.reviews, r.packetId = p.governance.finalPacketId → r.verdict = .accepted) ∧
   (∀ r ∈ p.governance.reviews, ∀ d ∈ r.openDefectIds, d ∈ p.governance.resolvedDefectIds) ∧
-  (finalPacketReviews p).length ≥ requiredMinReferees p.claim.proposedOutcome ∧
+  (acceptedFinalPacketReviews p).length ≥ requiredMinReferees p.claim.proposedOutcome ∧
   p.claim.epistemicStatuses ≠ [] ∧
   (∀ s ∈ p.claim.epistemicStatuses, ¬ ForbiddenStatusFor p.claim.proposedOutcome s) ∧
   (∃ s ∈ p.claim.epistemicStatuses, QualifyingStatusFor p.claim.proposedOutcome s) ∧
@@ -430,9 +458,9 @@ inductive OutcomeRefusal (p : CampaignOutcomeProposal) : OutcomeError → Prop w
       d ∉ p.governance.resolvedDefectIds →
       OutcomeRefusal p (.governance (.unresolvedPriorDefect d))
   | insufficientAcceptedReferees :
-      (finalPacketReviews p).length < requiredMinReferees p.claim.proposedOutcome →
+      (acceptedFinalPacketReviews p).length < requiredMinReferees p.claim.proposedOutcome →
       OutcomeRefusal p (.governance (.insufficientAcceptedReferees
-        (requiredMinReferees p.claim.proposedOutcome) (finalPacketReviews p).length))
+        (requiredMinReferees p.claim.proposedOutcome) (acceptedFinalPacketReviews p).length))
   | emptyEpistemicStatus :
       p.claim.epistemicStatuses = [] →
       OutcomeRefusal p (.claim .emptyEpistemicStatus)

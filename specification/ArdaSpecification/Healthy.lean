@@ -21,11 +21,34 @@ def stripLeadingWs : List Char → List Char
   | c :: rest => if c.isWhitespace then stripLeadingWs rest else c :: rest
   | [] => []
 
+def stripLeadingSlash : List Char → List Char
+  | '/' :: rest => stripLeadingSlash rest
+  | cs => cs
+
+def dropTrailingDotGit (cs : List Char) : List Char :=
+  match cs.reverse with
+  | 't' :: 'i' :: 'g' :: '.' :: rest => rest.reverse
+  | _ => cs
+
 def canonicalLowerChars (s : String) : List Char :=
-  (stripLeadingWs (stripLeadingWs s.toList).reverse).reverse.map Char.toLower
+  let trimmed := (stripLeadingWs (stripLeadingWs s.toList).reverse).reverse.map Char.toLower
+  let noSlash := (stripLeadingSlash trimmed.reverse).reverse
+  let noGit := dropTrailingDotGit noSlash
+  (stripLeadingSlash noGit.reverse).reverse
+
+def forbiddenSelfTargets : List (List Char) :=
+  [ "arda".toList
+  , "rbeauchamp/arda".toList
+  , "github.com/rbeauchamp/arda".toList
+  , "https://github.com/rbeauchamp/arda".toList
+  , "http://github.com/rbeauchamp/arda".toList
+  , "git@github.com:rbeauchamp/arda".toList
+  , "ssh://git@github.com/rbeauchamp/arda".toList
+  , "ssh://git@github.com:rbeauchamp/arda".toList
+  , "git://github.com/rbeauchamp/arda".toList ]
 
 def isSelfTargetArda (s : String) : Prop :=
-  canonicalLowerChars s = "arda".toList ∨ canonicalLowerChars s = "rbeauchamp/arda".toList
+  canonicalLowerChars s ∈ forbiddenSelfTargets
 
 def readingRank : PriorArtState → Nat
   | .unread => 0
@@ -79,7 +102,11 @@ def containsTokenCI (token text : String) : Prop :=
 
 def safeRelativePath (p : String) : Prop :=
   nonBlankText p ∧
+  (∀ c ∈ p.toList, 32 ≤ c.toNat ∧ c.toNat ≠ 127) ∧
+  (∀ c, p.toList.head? = some c → c.isWhitespace = false) ∧
+  (∀ c, p.toList.reverse.head? = some c → c.isWhitespace = false) ∧
   p.toList.head? ≠ some '/' ∧
+  ':' ∉ p.toList ∧
   ¬ containsTokenCI ".." p ∧
   ¬ containsTokenCI "\\" p ∧
   ∀ tok ∈ forbiddenLocalPathTokens, ¬ containsTokenCI tok p
@@ -178,7 +205,8 @@ def HealthyCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
     (r.verdict ≠ .repairableDefect → r.openDefectIds = [])) ∧
   (∀ r ∈ p.governance.reviews, r.packetId = p.governance.finalPacketId → r.verdict = .accepted) ∧
   (∀ r ∈ p.governance.reviews, ∀ d ∈ r.openDefectIds, d ∈ p.governance.resolvedDefectIds) ∧
-  (p.governance.reviews.filter fun r => r.packetId == p.governance.finalPacketId).length ≥
+  (p.governance.reviews.filter fun r =>
+    r.packetId == p.governance.finalPacketId && r.verdict == .accepted).length ≥
     minRefereesFor p.claim.proposedOutcome ∧
   p.claim.epistemicStatuses ≠ [] ∧
   (∀ s ∈ p.claim.epistemicStatuses, ¬ disallowedStatusFor p.claim.proposedOutcome s) ∧

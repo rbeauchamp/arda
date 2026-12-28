@@ -10,6 +10,8 @@ runs:
         V="4.37.1"
         TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
         [ "$TOOLCHAIN" = "leanprover/lean4:v$V" ] || { echo "unexpected lean-toolchain '$TOOLCHAIN'; expected 'leanprover/lean4:v$V' and matching checksums" >&2; exit 1; }
+        SPEC_TOOLCHAIN="$(tr -d '[:space:]' < specification/lean-toolchain)"
+        [ "$SPEC_TOOLCHAIN" = "$TOOLCHAIN" ] || { echo "specification/lean-toolchain '$SPEC_TOOLCHAIN' does not match lean-toolchain '$TOOLCHAIN'" >&2; exit 1; }
         OS="$(uname -s)"
         ARCH="$(uname -m)"
         if [ "$OS" = "Linux" ] && [ "$ARCH" = "x86_64" ]; then
@@ -24,7 +26,7 @@ runs:
           echo "unsupported runner $OS/$ARCH" >&2
           exit 1
         fi
-        curl -sSfL -o "$RUNNER_TEMP/lean.zip" "https://github.com/leanprover/lean4/releases/download/v$V/$PKG.zip"
+        curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 -sSfL -o "$RUNNER_TEMP/lean.zip" "https://github.com/leanprover/lean4/releases/download/v$V/$PKG.zip"
         printf '%s  %s\n' "$SHA" "$RUNNER_TEMP/lean.zip" | "${SUM_CMD[@]}"
         unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
         rm -f "$RUNNER_TEMP/lean.zip"

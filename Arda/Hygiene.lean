@@ -61,8 +61,13 @@ def containsMarkerCI (marker text : String) : Bool :=
   isInfixChars (marker.toList.map Char.toLower) (text.toList.map Char.toLower)
 
 def isSafeRelativePath (p : String) : Bool :=
+  let cs := p.toList
   hasNonWhitespace p &&
-  p.toList.head? != some '/' &&
+  cs.all (fun c => 32 ≤ c.toNat && c.toNat != 127) &&
+  (cs.head?.map (!·.isWhitespace)).getD true &&
+  (cs.reverse.head?.map (!·.isWhitespace)).getD true &&
+  cs.head? != some '/' &&
+  !cs.contains ':' &&
   !containsMarkerCI ".." p &&
   !containsMarkerCI "\\" p &&
   localPathMarkers.all fun mk => !containsMarkerCI mk p

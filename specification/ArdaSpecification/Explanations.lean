@@ -193,23 +193,23 @@ def validateCampaignOutcomeExplained : Explanation validateCampaignOutcomeRecord
     , { consequence := ⟨"verified discovery candidate requires at least two distinct accepted referees", .entailment,
           fun f => ∀ (p : CampaignOutcomeProposal) (out : OutcomeKind),
             p.claim.proposedOutcome = .verifiedDiscoveryCandidate →
-            (finalPacketReviews p).length < 2 → f p ≠ .admitted out⟩
+            (acceptedFinalPacketReviews p).length < 2 → f p ≠ .admitted out⟩
         holds := validateCampaignOutcome_discovery_requires_two_referees
         gloss :=
-          { requires := "Any subject meeting validateCampaignOutcomeRecord refuses verifiedDiscoveryCandidate proposals with fewer than two final-packet reviews."
-            rulesOut := "Single-referee discovery certification."
+          { requires := "Any subject meeting validateCampaignOutcomeRecord refuses verifiedDiscoveryCandidate proposals with fewer than two accepted final-packet reviews."
+            rulesOut := "Single-referee discovery certification or counting non-accepted final-packet reviews toward the referee minimum."
             allows := "Refusing with insufficientAcceptedReferees or another holding OutcomeRefusal."
-            freedom := "Fixes the two-referee minimum for discovery." }
+            freedom := "Fixes the two-accepted-referee minimum for discovery." }
         settled := .unsettled }
     , { consequence := ⟨"refuses self-improvement targeting arda", .entailment,
           fun f => ∀ (p : CampaignOutcomeProposal) (out : OutcomeKind),
             IsArdaTarget p.governance.targetProject → f p ≠ .admitted out⟩
         holds := validateCampaignOutcome_refuses_self_improvement
         gloss :=
-          { requires := "Any subject meeting validateCampaignOutcomeRecord refuses any proposal targeting arda or rbeauchamp/arda."
+          { requires := "Any subject meeting validateCampaignOutcomeRecord refuses any proposal targeting arda, rbeauchamp/arda, or standard GitHub URL/SSH/.git/trailing-slash spellings of rbeauchamp/arda."
             rulesOut := "Recursive self-improvement campaigns on arda itself."
             allows := "Refusing with targetSelfImprovement or another holding OutcomeRefusal."
-            freedom := "Fixes external target exclusion." }
+            freedom := "Fixes normalized external target exclusion." }
         settled := .unsettled }
     , { consequence := ⟨"refuses per-campaign actor role overlap", .entailment,
           fun f => ∀ (p : CampaignOutcomeProposal) (a₁ a₂ : ActorAssignment) (out : OutcomeKind),
@@ -264,6 +264,24 @@ def validateCampaignOutcomeExplained : Explanation validateCampaignOutcomeRecord
             rulesOut := "Silently dropping open Repairable Defects across review rounds."
             allows := "Refusing with unresolvedPriorDefect or another holding OutcomeRefusal."
             freedom := "Fixes cross-round bound defect tracking." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses GitHub URL, SSH, and .git self-target spellings of arda", .entailment,
+          fun f => ∀ (t : String),
+            t ∈ [ "rbeauchamp/arda.git"
+                , "rbeauchamp/arda/"
+                , "https://github.com/rbeauchamp/arda"
+                , "http://github.com/rbeauchamp/arda/"
+                , "github.com/rbeauchamp/arda.git"
+                , "git@github.com:rbeauchamp/arda.git"
+                , "ssh://git@github.com/rbeauchamp/arda.git" ] →
+            ∀ (p : CampaignOutcomeProposal) (out : OutcomeKind),
+              p.governance.targetProject = t → f p ≠ .admitted out⟩
+        holds := validateCampaignOutcome_refuses_arda_url_and_git_suffix
+        gloss :=
+          { requires := "Any subject meeting validateCampaignOutcomeRecord refuses URL, SSH, trailing-slash, and .git spellings of rbeauchamp/arda."
+            rulesOut := "Bypassing self-improvement exclusion with repository URL or .git spellings."
+            allows := "Refusing with targetSelfImprovement or another holding OutcomeRefusal."
+            freedom := "Fixes canonical self-target URL/suffix rejection." }
         settled := .unsettled } ]
 
 def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
@@ -274,7 +292,7 @@ def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every manifest m, decides_valid_clean_room requires f m = CheckVerdict.admitted iff ValidCleanRoomManifest m: expectedFrozenArtifacts is non-empty; both expectedFrozenArtifacts and stagedArtifacts have duplicate-free safe relative paths, canonical lowercase 64-hex SHA-256 digests, and stage-permitted ArtifactKinds (zero investigatorScratch anywhere, zero rawHoldoutPayload in publicHandoff) in exact 1:1 bijection with matching kind and SHA-256; zero staged artifacts contain machine-local path markers in content; narrativeDoc artifacts have zero exclamation framing (allowing !=, ![, and [!) and zero anti-anchoring markers; primaryEvidence artifacts have zero anti-anchoring markers; budgetCapMs > 0; computeLedger entries have non-blank unique runIds and non-blank evidenceRefs; itemizedDurationMs equals rawEvidenceTotalMs; and rawEvidenceTotalMs <= budgetCapMs."
+    [ { requires := "For every manifest m, decides_valid_clean_room requires f m = CheckVerdict.admitted iff ValidCleanRoomManifest m: expectedFrozenArtifacts is non-empty; both expectedFrozenArtifacts and stagedArtifacts have duplicate-free safe relative paths (non-blank, zero ASCII control chars or DEL, zero leading/trailing whitespace, no leading slash, no colon/drive/URI scheme, no '..' or backslash, no local-path marker), canonical lowercase 64-hex SHA-256 digests, and stage-permitted ArtifactKinds (zero investigatorScratch anywhere, zero rawHoldoutPayload in publicHandoff) in exact 1:1 bijection with matching kind and SHA-256; zero staged artifacts contain machine-local path markers in content; narrativeDoc artifacts have zero exclamation framing (allowing !=, ![, and [!) and zero anti-anchoring markers; primaryEvidence artifacts have zero anti-anchoring markers; budgetCapMs > 0; computeLedger entries have non-blank unique runIds and non-blank evidenceRefs; itemizedDurationMs equals rawEvidenceTotalMs; and rawEvidenceTotalMs <= budgetCapMs."
         rulesOut := "Empty frozen manifests, unsafe or duplicate paths, invalid or tampered SHA-256 digests, smuggled unmanifested or scratch artifacts, raw holdout payloads in public handoffs, omitted frozen artifacts, machine-local path leaks, narrative exclamation framing, embedded anti-anchoring framing in narrative or primary evidence, zero compute caps, blank or duplicate run IDs, unlinked compute entries, unitemized compute-ledger gaps, and budget overruns."
         allows := "Any total validator admitting every clean-room staged manifest and refusing every violation."
         freedom := "Fixes acceptance uniquely on every StagedManifest." }
@@ -382,6 +400,21 @@ def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
             rulesOut := "Exceeding the declared campaign compute cap."
             allows := "Refusing with computeBudgetExceeded or another holding CleanRoomRefusal."
             freedom := "Fixes Resource Cap enforcement." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses whitespace-padded, control-char, and drive-letter path bypasses", .entailment,
+          fun f => ∀ (path : String),
+            path ∈ [ " /etc/passwd"
+                   , "remit.md\x00evil"
+                   , "remit.md\n"
+                   , "D:/secret.txt" ] →
+            ∀ (m : StagedManifest) (x : FrozenArtifactEntry),
+              x ∈ m.expectedFrozenArtifacts → x.path = path → f m ≠ .admitted⟩
+        holds := validateCleanRoom_refuses_unsafe_path_bypasses
+        gloss :=
+          { requires := "Any subject meeting validateCleanRoomRecord refuses manifests carrying leading-space absolute paths, embedded NUL or newline control characters, or drive-letter colon paths."
+            rulesOut := "Bypassing relative-path hygiene with whitespace padding, control bytes, or non-C drive letters."
+            allows := "Refusing with hygieneViolation (unsafeArtifactPath ...) or another holding CleanRoomRefusal."
+            freedom := "Fixes strict SafeRelativePath enforcement." }
         settled := .unsettled } ]
 
 end ArdaSpecification.Explanations

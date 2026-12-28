@@ -8,7 +8,15 @@ All four deliverables (`validateSeedsDeliverable`, `validatePriorArtDeliverable`
 
 - **Owner-stated source intent:** Derived from [INTENT.md](../INTENT.md), [docs/concepts/domain-model.md](../docs/concepts/domain-model.md), and the owner's Campaign-1 mechanical friction notes in `rbeauchamp/arda#5`.
 - **Agent-derived formalization status:** Every `Explanation` records `restatement := .unconfirmed` and `settled := .unsettled` (zero synthetic owner attribution; `spec-check` rejects any undeclared or unexpected `OwnersLog`).
-- **Phase 1 seal commit:** `b984e9248709690d74485ff63fe970a39028f14b` sealed `Arda/Types.lean` and all four Phase 1 `IntentRecord`s + adequacy proofs before inspecting the independent blind formalization.
+- **Phase 1 pre-implementation seal:** `Arda/Types.lean` and all four Phase 1 `IntentRecord` contracts plus adequacy proofs were committed and sealed before inspecting the independent blind formalization (`BlindSecondModel.lean`) or authoring any `ArdaCore` implementation modules.
+
+## ArdaCore Size & Purity Breakdown
+
+All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, zero I/O, zero ambient state, zero comments):
+
+- **Pure implementation logic (`465` LOC, within Issue `#5`'s `< 600` pure implementation LOC estimate):** `Arda.lean` (`7`), `Arda/Seed.lean` (`64`), `Arda/Source.lean` (`102`), `Arda/Campaign.lean` (`147`), and `Arda/Hygiene.lean` (`145`).
+- **Closed domain ADTs (`324` LOC):** `Arda/Types.lean` (`324` LOC, expanded during Step 3 to make the six blind-audit invariants structural in the type layer).
+- **Combined `ArdaCore` total:** `789` LOC across all six root library files (`Arda.lean` + `Arda/*.lean`).
 
 ## Modules & Obligations
 
@@ -17,7 +25,7 @@ All four deliverables (`validateSeedsDeliverable`, `validatePriorArtDeliverable`
 | `ArdaSpecification/Codes.lean` | Derived `LeanIntent.HasCode` instances for all `Arda.Types` declarations (`CodeAudit`-verified). |
 | `ArdaSpecification/Healthy.lean` | Independent `Healthy*` predicates (importing only `Arda.Types`, zero refusal constructors). |
 | `ArdaSpecification/Records.lean` | Four `IntentRecord` contracts (`validateSeedsRecord`, `validatePriorArtRecord`, `validateCampaignOutcomeRecord`, `validateCleanRoomRecord`). |
-| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 22 domain entailment theorems. |
+| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 25 domain entailment theorems. |
 | `ArdaSpecification/BlindSecondModel.lean` | Independent blind formalization committed verbatim (module-adapted for Lean 4.37 `module` visibility with synthetic path redaction on the local-path leak witness). |
 | `ArdaSpecification/Comparison.lean` | 28 formal comparative theorems mapping `BlindSecondModel` witnesses, refutations, and explicit boundary separations onto all four `IntentRecord`s. |
 | `ArdaSpecification/Explanations.lean` | Plain-English restatements read from the finished predicates (`Restatement.unconfirmed`, `Settled.unsettled`). |

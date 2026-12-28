@@ -10,12 +10,34 @@ def dropLeadingWs : List Char → List Char
   | c :: rest => if c.isWhitespace then dropLeadingWs rest else c :: rest
   | [] => []
 
-def normLowerChars (s : String) : List Char :=
-  (dropLeadingWs (dropLeadingWs s.toList).reverse).reverse.map Char.toLower
+def dropLeadingSlash : List Char → List Char
+  | '/' :: rest => dropLeadingSlash rest
+  | cs => cs
+
+def stripTrailingDotGit (cs : List Char) : List Char :=
+  match cs.reverse with
+  | 't' :: 'i' :: 'g' :: '.' :: rest => rest.reverse
+  | _ => cs
+
+def canonicalTargetChars (s : String) : List Char :=
+  let trimmed := (dropLeadingWs (dropLeadingWs s.toList).reverse).reverse.map Char.toLower
+  let noSlash := (dropLeadingSlash trimmed.reverse).reverse
+  let noGit := stripTrailingDotGit noSlash
+  (dropLeadingSlash noGit.reverse).reverse
+
+def ardaTargetSpellings : List (List Char) :=
+  [ "arda".toList
+  , "rbeauchamp/arda".toList
+  , "github.com/rbeauchamp/arda".toList
+  , "https://github.com/rbeauchamp/arda".toList
+  , "http://github.com/rbeauchamp/arda".toList
+  , "git@github.com:rbeauchamp/arda".toList
+  , "ssh://git@github.com/rbeauchamp/arda".toList
+  , "ssh://git@github.com:rbeauchamp/arda".toList
+  , "git://github.com/rbeauchamp/arda".toList ]
 
 def isArdaTarget (s : String) : Bool :=
-  let n := normLowerChars s
-  n == "arda".toList || n == "rbeauchamp/arda".toList
+  ardaTargetSpellings.contains (canonicalTargetChars s)
 
 def requiredMinReferees : OutcomeKind → Nat
   | .verifiedDiscoveryCandidate => 2
@@ -32,8 +54,9 @@ def isQualifyingStatus : OutcomeKind → EpistemicStatus → Bool
   | .provedObstructionOrNegativeLesson, s => s == .formallyArgued || s == .machineChecked || s == .falsified
   | .verifiedPriorArtBaseline, s => s == .observed || s == .formallyArgued || s == .machineChecked
 
-def finalPacketReviews (p : CampaignOutcomeProposal) : List BlindReviewRecord :=
-  p.governance.reviews.filter fun r => r.packetId == p.governance.finalPacketId
+def acceptedFinalPacketReviews (p : CampaignOutcomeProposal) : List BlindReviewRecord :=
+  p.governance.reviews.filter fun r =>
+    r.packetId == p.governance.finalPacketId && r.verdict == .accepted
 
 def isValidDiscoveryConfirmation (p : CampaignOutcomeProposal) : Bool :=
   match p.confirmation.confirmationMode with
@@ -79,7 +102,7 @@ def governanceErrors (p : CampaignOutcomeProposal) : List OutcomeGovernanceError
     (r.openDefectIds.filterMap fun d =>
       if g.resolvedDefectIds.contains d then none else some (.unresolvedPriorDefect d))
   let req := requiredMinReferees p.claim.proposedOutcome
-  let actual := (finalPacketReviews p).length
+  let actual := (acceptedFinalPacketReviews p).length
   let minRefErrs := if actual < req then [.insufficientAcceptedReferees req actual] else []
   targetErrs ++ stateErrs ++ actorErrs ++ pktErrs ++ dupReviewErrs ++ reviewErrs ++ minRefErrs
 
