@@ -38,16 +38,4 @@ def validateCleanRoomDeliverable : Deliverable ValidateCleanRoomFn where
   answers := []
   keeps := emptyKeeps _
 
-def validateSeedsAwaiting : AwaitingImplementation validateSeedsDeliverable where
-  reason := "Tracked in rbeauchamp/arda#5 Phase 1: specification sealed before Step 3 blind comparison and Step 5 ArdaCore implementation."
-
-def validatePriorArtAwaiting : AwaitingImplementation validatePriorArtDeliverable where
-  reason := "Tracked in rbeauchamp/arda#5 Phase 1: specification sealed before Step 3 blind comparison and Step 5 ArdaCore implementation."
-
-def validateCampaignOutcomeAwaiting : AwaitingImplementation validateCampaignOutcomeDeliverable where
-  reason := "Tracked in rbeauchamp/arda#5 Phase 1: specification sealed before Step 3 blind comparison and Step 5 ArdaCore implementation."
-
-def validateCleanRoomAwaiting : AwaitingImplementation validateCleanRoomDeliverable where
-  reason := "Tracked in rbeauchamp/arda#5 Phase 1: specification sealed before Step 3 blind comparison and Step 5 ArdaCore implementation."
-
 end ArdaSpecification.Deliverables

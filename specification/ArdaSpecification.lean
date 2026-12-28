@@ -4,5 +4,10 @@ public import ArdaSpecification.Codes
 public import ArdaSpecification.Healthy
 public import ArdaSpecification.Records
 public import ArdaSpecification.Adequacy
+public import ArdaSpecification.BlindSecondModel
+public import ArdaSpecification.Comparison
 public import ArdaSpecification.Explanations
 public import ArdaSpecification.Deliverables
+public import ArdaSpecification.Refinement
+public import ArdaSpecification.Implementations
+public import ArdaSpecification.Required

@@ -1,0 +1,56 @@
+# ArdaCore Formal Specification (`ArdaSpecification`)
+
+This isolated Lake sub-package houses the intent-first formal specification, adequacy proofs, independent blind formalization comparison, and Step 5 refinement proofs for the pure Lean 4 `ArdaCore` library (`Arda/Types.lean`, `Arda/Seed.lean`, `Arda/Source.lean`, `Arda/Campaign.lean`, `Arda/Hygiene.lean`, and `Arda.lean`). Keeping `lean-intent` inside `specification/` ensures `ArdaCore` itself stays strictly pure `Init`/`Std` with zero `import Lean`, zero I/O, and zero ambient state.
+
+## Attribution & Provenance
+
+All four deliverables (`validateSeedsDeliverable`, `validatePriorArtDeliverable`, `validateCampaignOutcomeDeliverable`, `validateCleanRoomDeliverable`) follow the Git + ADR workflow without an in-Lean `OwnersLog`:
+
+- **Owner-stated source intent:** Derived from [INTENT.md](../INTENT.md), [docs/concepts/domain-model.md](../docs/concepts/domain-model.md), and the owner's Campaign-1 mechanical friction notes in `rbeauchamp/arda#5`.
+- **Agent-derived formalization status:** Every `Explanation` records `restatement := .unconfirmed` and `settled := .unsettled` (zero synthetic owner attribution; `spec-check` rejects any undeclared or unexpected `OwnersLog`).
+- **Phase 1 seal commit:** `b984e9248709690d74485ff63fe970a39028f14b` sealed `Arda/Types.lean` and all four Phase 1 `IntentRecord`s + adequacy proofs before inspecting the independent blind formalization.
+
+## Modules & Obligations
+
+| Module | Role |
+| :--- | :--- |
+| `ArdaSpecification/Codes.lean` | Derived `LeanIntent.HasCode` instances for all `Arda.Types` declarations (`CodeAudit`-verified). |
+| `ArdaSpecification/Healthy.lean` | Independent `Healthy*` predicates (importing only `Arda.Types`, zero refusal constructors). |
+| `ArdaSpecification/Records.lean` | Four `IntentRecord` contracts (`validateSeedsRecord`, `validatePriorArtRecord`, `validateCampaignOutcomeRecord`, `validateCleanRoomRecord`). |
+| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 22 domain entailment theorems. |
+| `ArdaSpecification/BlindSecondModel.lean` | Independent blind formalization committed verbatim (module-adapted for Lean 4.37 `module` visibility with synthetic path redaction on the local-path leak witness). |
+| `ArdaSpecification/Comparison.lean` | 28 formal comparative theorems mapping `BlindSecondModel` witnesses, refutations, and explicit boundary separations onto all four `IntentRecord`s. |
+| `ArdaSpecification/Explanations.lean` | Plain-English restatements read from the finished predicates (`Restatement.unconfirmed`, `Settled.unsettled`). |
+| `ArdaSpecification/Deliverables.lean` | Four `LeanIntent.Deliverable` values (all `AwaitingImplementation`s retired in Step 5). |
+| `ArdaSpecification/Refinement.lean` | Proves `Meets`, `Fulfilled`, and `Refines` for all four executing `ArdaCore` functions. |
+| `ArdaSpecification/Implementations.lean` | Binds the four bare executing `ArdaCore` constants (`Arda.Seed.validateSeeds`, `Arda.Source.validatePriorArt`, `Arda.Campaign.validateCampaignOutcome`, `Arda.Hygiene.validateCleanRoom`). |
+| `ArdaSpecification/Required.lean` | Four `LeanIntent.Required` entries tying all obligations, blind comparisons, and refinement proofs into `Required.Read.check`. |
+| `tools/check.lean` | Executable `spec-check` gate running `Cone.requireIndependent` against all `ArdaCore` implementation declarations, `CodeAudit.requireCodes`, zero-`OwnersLog` check, `Implementation.Read.check`, `Required.Read.check`, `Execution.Read.check`, and full standard-axiom audit (`propext`, `Classical.choice`, `Quot.sound`). |
+
+## Step 3 Blind-Comparison Findings & Explicit Boundaries
+
+Comparing the sealed Phase 1 specification against `BlindSecondModel` surfaced six substantive gaps that were closed in `Arda.Types`, `Records.lean`, `Healthy.lean`, `Adequacy.lean`, and `Explanations.lean` prior to Step 5 implementation:
+
+1. **Monotonic cross-campaign holdout retirement:** Added `previousRetiredHoldoutSeeds` and `SeedError.retiredHoldoutDropped` so retired holdout seeds can never silently disappear across updates.
+2. **Prior-art search scope & revision/SHA-256-pinned citations:** Added `searchScope` and `PriorArtCitation` (`sourceId`, `pinnedRevisionPin`, `pinnedSha256`, `requiresReadVerified`), catching both wrong IDs (e.g., `PC-06` vs. `PC-02`) and mismatched revision or lowercase 64-hex SHA-256 pins.
+3. **Cross-round bound `RepairableDefect` tracking, integrity violations & verbatim diagnoses:** Added `openDefectIds`, `resolvedDefectIds`, `integrityViolationDetected`, non-blank `reproductionSpec`, verbatim `primaryCausalDiagnosis`, and per-hypothesis `siblingDiagnoses` bundling checks.
+4. **1:1 freeze-manifest bijection & SHA-256 tamper detection:** Replaced one-way subset coverage with exact 1:1 bijection (`expectedFrozenArtifacts` <-> `stagedArtifacts`), safe relative path checks, stage-scoped `ArtifactKind` exclusions (`investigatorScratch`, `rawHoldoutPayload` in `publicHandoff`), and per-file SHA-256 + kind equality.
+5. **Exclamation framing & kind-scoped anti-anchoring markers:** Added exclamation framing detection excluding `!=`, `![`, and `[!` on `narrativeDoc`, expanded machine-local path markers across all staged content, and enforced anti-anchoring markers on `narrativeDoc` and `primaryEvidence` without breaking `sourceCode` syntax.
+6. **Evidence-linked compute ledger entries:** Added non-blank `evidenceRef` on every `ComputeEntry` alongside unique `runId`, exact integer sum reconciliation (`itemizedDurationMs = rawEvidenceTotalMs`), and positive budget cap enforcement.
+
+Two explicit design boundaries remain and are proved as formal separations in `Comparison.lean`:
+
+- **Zero seed (`0 : UInt64`):** `BlindSecondModel` requires `minSeed > 0` (`seeds_compare_zero_seed_separation`), whereas `ArdaCore` permits any `UInt64` value so long as disjointness and monotonic holdout retirement hold (`INTENT.md` does not forbid `0`).
+- **Objective domain-wide `Zero-Unread` oracle:** `BlindSecondModel` models domain-wide literature completeness via an abstract external predicate `plausiblePredating` (`priorArt_compare_objective_zero_unread_boundary_separation`). Because `ArdaCore` is a pure local validator with zero network I/O, `validatePriorArt` mechanically verifies the local ledger and non-blank `searchScope`; objective domain-wide completeness outside the local ledger remains an explicit external boundary audited by Blind Referees.
+
+Additionally, `Execution.Read.check` reports all four deliverables as `notRun` (`library_not_run=4`) because Issue `#5` delivers the pure `ArdaCore` library only; CLI executable reachability (`Execution.Read.checkStrict`) will be wired when `ArdaCLI` lands in Issue `#6`.
+
+## Running Checks
+
+```sh
+cd specification
+lake build --wfail
+env -u REGULA_FULL lake lint
+lake build --wfail spec-check
+lake exe spec-check
+```

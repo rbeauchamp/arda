@@ -44,19 +44,76 @@ def priorArtRank : PriorArtState → Nat
   | .readVerified => 2
 
 def localPathMarkers : List String :=
-  [ "/Users/", "/home/", "file:///", ":\\Users\\" ]
+  [ "/Users/"
+  , "/home/"
+  , "/var/folders/"
+  , "/private/var/"
+  , "/tmp/"
+  , "/opt/homebrew/"
+  , "file://"
+  , "C:\\"
+  , "C:/"
+  , "D:\\"
+  , ":\\Users\\" ]
 
 def antiAnchoringMarkers : List String :=
-  [ "self-assessed confidence"
+  [ "breakthrough"
+  , "revolutionary"
+  , "game-changing"
+  , "groundbreaking"
+  , "clearly superior"
+  , "obviously superior"
+  , "dramatic improvement"
+  , "undeniably"
+  , "spectacular"
+  , "confidence:"
+  , "self-assessed"
   , "confidence score"
+  , "confidence level"
+  , "% confident"
+  , "high confidence"
+  , "very confident"
   , "unexecuted ranking"
+  , "unexecuted projection"
+  , "projected speedup"
+  , "expected speedup"
+  , "predicted speedup"
+  , "extrapolated gain"
+  , "anticipated improvement"
+  , "preliminary ranking"
   , "strongly recommend accept"
   , "we recommend accepting"
-  , "clearly deserves acceptance"
-  , "guaranteed breakthrough" ]
+  , "clearly deserves acceptance" ]
 
 def ContainsMarker (marker text : String) : Prop :=
   marker.toList.map Char.toLower <:+: text.toList.map Char.toLower
+
+def SafeRelativePath (p : String) : Prop :=
+  HasNonWhitespace p ∧
+  p.toList.head? ≠ some '/' ∧
+  ¬ ContainsMarker ".." p ∧
+  ¬ ContainsMarker "\\" p ∧
+  ∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk p
+
+def AllowedArtifactKind : StageKind → ArtifactKind → Prop
+  | _, .investigatorScratch => False
+  | .publicHandoff, .rawHoldoutPayload => False
+  | _, _ => True
+
+def hasExclamationFramingAux : Option Char → List Char → Bool
+  | _, [] => false
+  | prev, '!' :: rest =>
+    let isNotEq := match rest with | '=' :: _ => true | _ => false
+    let isImage := match rest with | '[' :: _ => true | _ => false
+    let isAlert := prev == some '['
+    if isNotEq || isImage || isAlert then
+      hasExclamationFramingAux (some '!') rest
+    else
+      true
+  | _, c :: rest => hasExclamationFramingAux (some c) rest
+
+def HasExclamationFraming (s : String) : Bool :=
+  hasExclamationFramingAux none s.toList
 
 def itemizedDurationMs : List ComputeEntry → Nat
   | [] => 0
@@ -66,7 +123,8 @@ def ValidSeedLedger (ledger : SeedLedger) : Prop :=
   ledger.entries ≠ [] ∧
   (∀ e ∈ ledger.entries, HasNonWhitespace e.origin) ∧
   (ledger.entries.map (·.seed)).Nodup ∧
-  (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds)
+  (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds) ∧
+  (∀ s ∈ ledger.previousRetiredHoldoutSeeds, s ∈ ledger.retiredHoldoutSeeds)
 
 inductive SeedRefusal (ledger : SeedLedger) : SeedError → Prop where
   | emptySeedLedger :
@@ -90,6 +148,10 @@ inductive SeedRefusal (ledger : SeedLedger) : SeedError → Prop where
       e ∈ ledger.entries →
       e.seed ∈ ledger.retiredHoldoutSeeds →
       SeedRefusal ledger (.retiredHoldoutReuse e.seed)
+  | retiredHoldoutDropped {s} :
+      s ∈ ledger.previousRetiredHoldoutSeeds →
+      s ∉ ledger.retiredHoldoutSeeds →
+      SeedRefusal ledger (.retiredHoldoutDropped s)
 
 def validateSeedsRecord : IntentRecord ValidateSeedsFn where
   shape := .function _ _
@@ -104,6 +166,7 @@ def validateSeedsRecord : IntentRecord ValidateSeedsFn where
     , ⟨"SeedRefusal", SeedLedger × SeedError, fun p => SeedRefusal p.1 p.2⟩ ]
 
 def ValidPriorArtAudit (audit : PriorArtAudit) : Prop :=
+  HasNonWhitespace audit.searchScope ∧
   (∀ r ∈ audit.records, HasNonWhitespace r.sourceId) ∧
   (audit.records.map (·.sourceId)).Nodup ∧
   (∀ r ∈ audit.records, HasNonWhitespace r.revisionPin) ∧
@@ -120,11 +183,19 @@ def ValidPriorArtAudit (audit : PriorArtAudit) : Prop :=
       (prev.state = .readVerified →
         curr.provenanceSha256 = prev.provenanceSha256 ∧
         curr.inspectedSpan = prev.inspectedSpan)) ∧
-  (∀ refId ∈ audit.referencedSourceIds, refId ∈ audit.records.map (·.sourceId)) ∧
+  (∀ cit ∈ audit.citations,
+    cit.sourceId ∈ audit.records.map (·.sourceId) ∧
+    ∀ r ∈ audit.records, r.sourceId = cit.sourceId →
+      (∀ pin, cit.pinnedRevisionPin = some pin → r.revisionPin = pin) ∧
+      (∀ h, cit.pinnedSha256 = some h → IsSha256Hex h ∧ r.provenanceSha256 = some h) ∧
+      (cit.requiresReadVerified = true → r.state = .readVerified)) ∧
   (audit.requiresZeroUnreadPredating = true →
     ∀ r ∈ audit.records, r.predatesClaim = true → r.state = .readVerified)
 
 inductive PriorArtRefusal (audit : PriorArtAudit) : PriorArtError → Prop where
+  | blankSearchScope :
+      ¬ HasNonWhitespace audit.searchScope →
+      PriorArtRefusal audit .blankSearchScope
   | blankSourceId {r} :
       r ∈ audit.records →
       ¬ HasNonWhitespace r.sourceId →
@@ -181,10 +252,31 @@ inductive PriorArtRefusal (audit : PriorArtAudit) : PriorArtError → Prop where
       prev.state = .readVerified →
       (curr.provenanceSha256 ≠ prev.provenanceSha256 ∨ curr.inspectedSpan ≠ prev.inspectedSpan) →
       PriorArtRefusal audit (.provenanceChanged prev.sourceId)
-  | unknownPriorArtReference {refId} :
-      refId ∈ audit.referencedSourceIds →
-      refId ∉ audit.records.map (·.sourceId) →
-      PriorArtRefusal audit (.unknownPriorArtReference refId)
+  | unknownPriorArtReference {cit} :
+      cit ∈ audit.citations →
+      cit.sourceId ∉ audit.records.map (·.sourceId) →
+      PriorArtRefusal audit (.unknownPriorArtReference cit.sourceId)
+  | citationRevisionMismatch {cit r pin} :
+      cit ∈ audit.citations →
+      r ∈ audit.records →
+      r.sourceId = cit.sourceId →
+      cit.pinnedRevisionPin = some pin →
+      r.revisionPin ≠ pin →
+      PriorArtRefusal audit (.citationRevisionMismatch cit.sourceId)
+  | citationSha256Mismatch {cit r h} :
+      cit ∈ audit.citations →
+      r ∈ audit.records →
+      r.sourceId = cit.sourceId →
+      cit.pinnedSha256 = some h →
+      (¬ IsSha256Hex h ∨ r.provenanceSha256 ≠ some h) →
+      PriorArtRefusal audit (.citationSha256Mismatch cit.sourceId)
+  | citationRequiresReadVerified {cit r} :
+      cit ∈ audit.citations →
+      r ∈ audit.records →
+      r.sourceId = cit.sourceId →
+      cit.requiresReadVerified = true →
+      r.state ≠ .readVerified →
+      PriorArtRefusal audit (.citationRequiresReadVerified cit.sourceId)
   | unreadPredatingSource {r} :
       audit.requiresZeroUnreadPredating = true →
       r ∈ audit.records →
@@ -237,6 +329,7 @@ def ValidCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
   HasNonWhitespace p.governance.targetProject ∧
   ¬ IsArdaTarget p.governance.targetProject ∧
   p.governance.campaignState = .active ∧
+  p.governance.integrityViolationDetected = false ∧
   (∀ a ∈ p.governance.actors, HasNonWhitespace a.actorId) ∧
   (∃ a ∈ p.governance.actors, a.role = .authOrResolver) ∧
   (∃ a ∈ p.governance.actors, a.role = .investigator) ∧
@@ -247,13 +340,22 @@ def ValidCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
   (∀ r ∈ p.governance.reviews, ⟨r.refereeId, .blindReferee⟩ ∈ p.governance.actors) ∧
   (p.governance.reviews.map fun r => (r.packetId, r.refereeId)).Nodup ∧
   (∀ r ∈ p.governance.reviews, r.verdict ≠ .disqualifyingRejection) ∧
+  (∀ r ∈ p.governance.reviews,
+    (r.verdict = .repairableDefect →
+      r.openDefectIds ≠ [] ∧ ∀ d ∈ r.openDefectIds, HasNonWhitespace d) ∧
+    (r.verdict ≠ .repairableDefect → r.openDefectIds = [])) ∧
   (∀ r ∈ p.governance.reviews, r.packetId = p.governance.finalPacketId → r.verdict = .accepted) ∧
+  (∀ r ∈ p.governance.reviews, ∀ d ∈ r.openDefectIds, d ∈ p.governance.resolvedDefectIds) ∧
   (finalPacketReviews p).length ≥ requiredMinReferees p.claim.proposedOutcome ∧
   p.claim.epistemicStatuses ≠ [] ∧
   (∀ s ∈ p.claim.epistemicStatuses, ¬ ForbiddenStatusFor p.claim.proposedOutcome s) ∧
   (∃ s ∈ p.claim.epistemicStatuses, QualifyingStatusFor p.claim.proposedOutcome s) ∧
-  p.grounding.missingSiblingCausalDiagnosisCount = 0 ∧
-  p.claim.hasReproductionSpec = true ∧
+  (∀ h ∈ p.grounding.siblingDiagnoses,
+    (h.status = .falsified ∨ h.status = .unresolved) →
+      HasNonWhitespace h.hypothesisId ∧
+      h.bundledInHandoff = true ∧
+      ∃ diag, h.causalDiagnosis = some diag ∧ HasNonWhitespace diag) ∧
+  HasNonWhitespace p.claim.reproductionSpec ∧
   (p.claim.proposedOutcome = .verifiedDiscoveryCandidate →
     p.claim.noveltyClass = .structuralNovelty ∧
     p.claim.hypothesisFrozen = true ∧
@@ -262,7 +364,7 @@ def ValidCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
     p.confirmation.holdoutState ≠ .spentFailed ∧
     ValidDiscoveryConfirmation p) ∧
   (p.claim.proposedOutcome = .provedObstructionOrNegativeLesson →
-    p.grounding.hasVerbatimCausalDiagnosis = true) ∧
+    ∃ diag, p.grounding.primaryCausalDiagnosis = some diag ∧ HasNonWhitespace diag) ∧
   (p.claim.proposedOutcome = .verifiedPriorArtBaseline →
     p.claim.noveltyClass = .priorArtAdaptation ∧ p.grounding.readVerifiedPriorArtCount ≥ 1)
 
@@ -276,6 +378,9 @@ inductive OutcomeRefusal (p : CampaignOutcomeProposal) : OutcomeError → Prop w
   | campaignNotActive :
       p.governance.campaignState ≠ .active →
       OutcomeRefusal p (.governance (.campaignNotActive p.governance.campaignState))
+  | integrityViolationPresent :
+      p.governance.integrityViolationDetected = true →
+      OutcomeRefusal p (.governance .integrityViolationPresent)
   | blankActorId {a} :
       a ∈ p.governance.actors →
       ¬ HasNonWhitespace a.actorId →
@@ -308,11 +413,22 @@ inductive OutcomeRefusal (p : CampaignOutcomeProposal) : OutcomeError → Prop w
       r ∈ p.governance.reviews →
       r.verdict = .disqualifyingRejection →
       OutcomeRefusal p (.governance (.disqualifyingVerdictPresent r.packetId r.refereeId))
+  | invalidRepairableDefects {r} :
+      r ∈ p.governance.reviews →
+      ((r.verdict = .repairableDefect ∧
+          (r.openDefectIds = [] ∨ ∃ d ∈ r.openDefectIds, ¬ HasNonWhitespace d)) ∨
+        (r.verdict ≠ .repairableDefect ∧ r.openDefectIds ≠ [])) →
+      OutcomeRefusal p (.governance (.invalidRepairableDefects r.packetId r.refereeId))
   | unsettledRepairableDefect {r} :
       r ∈ p.governance.reviews →
       r.packetId = p.governance.finalPacketId →
       r.verdict = .repairableDefect →
       OutcomeRefusal p (.governance (.unsettledRepairableDefect r.packetId r.refereeId))
+  | unresolvedPriorDefect {r d} :
+      r ∈ p.governance.reviews →
+      d ∈ r.openDefectIds →
+      d ∉ p.governance.resolvedDefectIds →
+      OutcomeRefusal p (.governance (.unresolvedPriorDefect d))
   | insufficientAcceptedReferees :
       (finalPacketReviews p).length < requiredMinReferees p.claim.proposedOutcome →
       OutcomeRefusal p (.governance (.insufficientAcceptedReferees
@@ -360,13 +476,17 @@ inductive OutcomeRefusal (p : CampaignOutcomeProposal) : OutcomeError → Prop w
       OutcomeRefusal p (.claim .missingPriorArtGrounding)
   | missingCausalDiagnosis :
       p.claim.proposedOutcome = .provedObstructionOrNegativeLesson →
-      p.grounding.hasVerbatimCausalDiagnosis = false →
+      (∀ diag, p.grounding.primaryCausalDiagnosis = some diag → ¬ HasNonWhitespace diag) →
       OutcomeRefusal p (.claim .missingCausalDiagnosis)
-  | missingSiblingCausalDiagnosis :
-      p.grounding.missingSiblingCausalDiagnosisCount > 0 →
-      OutcomeRefusal p (.claim (.missingSiblingCausalDiagnosis p.grounding.missingSiblingCausalDiagnosisCount))
+  | missingSiblingCausalDiagnosis {h} :
+      h ∈ p.grounding.siblingDiagnoses →
+      (h.status = .falsified ∨ h.status = .unresolved) →
+      (¬ HasNonWhitespace h.hypothesisId ∨
+        h.bundledInHandoff = false ∨
+        ∀ diag, h.causalDiagnosis = some diag → ¬ HasNonWhitespace diag) →
+      OutcomeRefusal p (.claim (.missingSiblingCausalDiagnosis h.hypothesisId))
   | missingReproductionSpec :
-      p.claim.hasReproductionSpec = false →
+      ¬ HasNonWhitespace p.claim.reproductionSpec →
       OutcomeRefusal p (.claim .missingReproductionSpec)
 
 def validateCampaignOutcomeRecord : IntentRecord ValidateCampaignOutcomeFn where
@@ -384,17 +504,28 @@ def validateCampaignOutcomeRecord : IntentRecord ValidateCampaignOutcomeFn where
 
 def ValidCleanRoomManifest (m : StagedManifest) : Prop :=
   m.expectedFrozenArtifacts ≠ [] ∧
-  (∀ p ∈ m.expectedFrozenArtifacts, HasNonWhitespace p) ∧
-  m.expectedFrozenArtifacts.Nodup ∧
-  (∀ a ∈ m.stagedArtifacts, HasNonWhitespace a.path) ∧
+  (m.expectedFrozenArtifacts.map (·.path)).Nodup ∧
   (m.stagedArtifacts.map (·.path)).Nodup ∧
-  (∀ p ∈ m.expectedFrozenArtifacts, p ∈ m.stagedArtifacts.map (·.path)) ∧
-  (∀ a ∈ m.stagedArtifacts, ∀ mk ∈ localPathMarkers,
-    ¬ ContainsMarker mk a.path ∧ ¬ ContainsMarker mk a.content) ∧
-  (∀ a ∈ m.stagedArtifacts, ∀ mk ∈ antiAnchoringMarkers,
-    ¬ ContainsMarker mk a.content) ∧
+  (∀ f ∈ m.expectedFrozenArtifacts,
+    SafeRelativePath f.path ∧
+    IsSha256Hex f.expectedSha256 ∧
+    AllowedArtifactKind m.stageKind f.kind ∧
+    f.path ∈ m.stagedArtifacts.map (·.path)) ∧
+  (∀ a ∈ m.stagedArtifacts,
+    SafeRelativePath a.path ∧
+    IsSha256Hex a.contentSha256 ∧
+    AllowedArtifactKind m.stageKind a.kind ∧
+    a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
+    (∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk a.content) ∧
+    (a.kind = .narrativeDoc →
+      HasExclamationFraming a.content = false ∧
+      ∀ mk ∈ antiAnchoringMarkers, ¬ ContainsMarker mk a.content) ∧
+    (a.kind = .primaryEvidence →
+      ∀ mk ∈ antiAnchoringMarkers, ¬ ContainsMarker mk a.content)) ∧
+  (∀ f ∈ m.expectedFrozenArtifacts, ∀ a ∈ m.stagedArtifacts,
+    f.path = a.path → a.kind = f.kind ∧ a.contentSha256 = f.expectedSha256) ∧
   m.computeLedger.budgetCapMs > 0 ∧
-  (∀ e ∈ m.computeLedger.entries, HasNonWhitespace e.runId) ∧
+  (∀ e ∈ m.computeLedger.entries, HasNonWhitespace e.runId ∧ HasNonWhitespace e.evidenceRef) ∧
   (m.computeLedger.entries.map (·.runId)).Nodup ∧
   itemizedDurationMs m.computeLedger.entries = m.computeLedger.rawEvidenceTotalMs ∧
   m.computeLedger.rawEvidenceTotalMs ≤ m.computeLedger.budgetCapMs
@@ -403,41 +534,73 @@ inductive CleanRoomRefusal (m : StagedManifest) : CleanRoomError → Prop where
   | emptyExpectedFrozenArtifacts :
       m.expectedFrozenArtifacts = [] →
       CleanRoomRefusal m .emptyExpectedFrozenArtifacts
-  | blankExpectedArtifactPath {p} :
-      p ∈ m.expectedFrozenArtifacts →
-      ¬ HasNonWhitespace p →
-      CleanRoomRefusal m .blankArtifactPath
-  | blankStagedArtifactPath {a} :
-      a ∈ m.stagedArtifacts →
-      ¬ HasNonWhitespace a.path →
-      CleanRoomRefusal m .blankArtifactPath
   | duplicateExpectedArtifactPath {p} :
-      m.expectedFrozenArtifacts.count p ≥ 2 →
+      (m.expectedFrozenArtifacts.map (·.path)).count p ≥ 2 →
       CleanRoomRefusal m (.duplicateArtifactPath p)
   | duplicateStagedArtifactPath {p} :
       (m.stagedArtifacts.map (·.path)).count p ≥ 2 →
       CleanRoomRefusal m (.duplicateArtifactPath p)
-  | missingFrozenArtifact {p} :
-      p ∈ m.expectedFrozenArtifacts →
-      p ∉ m.stagedArtifacts.map (·.path) →
-      CleanRoomRefusal m (.hygieneViolation (.missingFrozenArtifact p))
+  | invalidExpectedSha256 {f} :
+      f ∈ m.expectedFrozenArtifacts →
+      ¬ IsSha256Hex f.expectedSha256 →
+      CleanRoomRefusal m (.invalidArtifactSha256 f.path)
+  | invalidStagedSha256 {a} :
+      a ∈ m.stagedArtifacts →
+      ¬ IsSha256Hex a.contentSha256 →
+      CleanRoomRefusal m (.invalidArtifactSha256 a.path)
+  | unsafeExpectedPath {f} :
+      f ∈ m.expectedFrozenArtifacts →
+      ¬ SafeRelativePath f.path →
+      CleanRoomRefusal m (.hygieneViolation (.unsafeArtifactPath f.path))
+  | unsafeStagedPath {a} :
+      a ∈ m.stagedArtifacts →
+      ¬ SafeRelativePath a.path →
+      CleanRoomRefusal m (.hygieneViolation (.unsafeArtifactPath a.path))
+  | forbiddenExpectedKind {f} :
+      f ∈ m.expectedFrozenArtifacts →
+      ¬ AllowedArtifactKind m.stageKind f.kind →
+      CleanRoomRefusal m (.hygieneViolation (.forbiddenArtifactKind f.path f.kind))
+  | forbiddenStagedKind {a} :
+      a ∈ m.stagedArtifacts →
+      ¬ AllowedArtifactKind m.stageKind a.kind →
+      CleanRoomRefusal m (.hygieneViolation (.forbiddenArtifactKind a.path a.kind))
+  | missingFrozenArtifact {f} :
+      f ∈ m.expectedFrozenArtifacts →
+      f.path ∉ m.stagedArtifacts.map (·.path) →
+      CleanRoomRefusal m (.hygieneViolation (.missingFrozenArtifact f.path))
+  | unmanifestedStagedArtifact {a} :
+      a ∈ m.stagedArtifacts →
+      a.path ∉ m.expectedFrozenArtifacts.map (·.path) →
+      CleanRoomRefusal m (.hygieneViolation (.unmanifestedStagedArtifact a.path))
+  | artifactIntegrityMismatch {f a} :
+      f ∈ m.expectedFrozenArtifacts →
+      a ∈ m.stagedArtifacts →
+      f.path = a.path →
+      (a.kind ≠ f.kind ∨ a.contentSha256 ≠ f.expectedSha256) →
+      CleanRoomRefusal m (.hygieneViolation (.artifactIntegrityMismatch f.path))
   | localPathLeak {a mk} :
       a ∈ m.stagedArtifacts →
       mk ∈ localPathMarkers →
-      (ContainsMarker mk a.path ∨ ContainsMarker mk a.content) →
+      ContainsMarker mk a.content →
       CleanRoomRefusal m (.hygieneViolation (.localPathLeak a.path mk))
+  | exclamationFraming {a} :
+      a ∈ m.stagedArtifacts →
+      a.kind = .narrativeDoc →
+      HasExclamationFraming a.content = true →
+      CleanRoomRefusal m (.hygieneViolation (.exclamationFraming a.path))
   | embeddedAntiAnchoring {a mk} :
       a ∈ m.stagedArtifacts →
+      (a.kind = .narrativeDoc ∨ a.kind = .primaryEvidence) →
       mk ∈ antiAnchoringMarkers →
       ContainsMarker mk a.content →
       CleanRoomRefusal m (.hygieneViolation (.embeddedAntiAnchoring a.path mk))
   | zeroBudgetCap :
       m.computeLedger.budgetCapMs = 0 →
       CleanRoomRefusal m .zeroBudgetCap
-  | blankComputeRunId {e} :
+  | blankComputeField {e} :
       e ∈ m.computeLedger.entries →
-      ¬ HasNonWhitespace e.runId →
-      CleanRoomRefusal m .blankComputeRunId
+      (¬ HasNonWhitespace e.runId ∨ ¬ HasNonWhitespace e.evidenceRef) →
+      CleanRoomRefusal m (.blankComputeField e.runId)
   | duplicateComputeRunId {rid} :
       (m.computeLedger.entries.map (·.runId)).count rid ≥ 2 →
       CleanRoomRefusal m (.duplicateComputeRunId rid)

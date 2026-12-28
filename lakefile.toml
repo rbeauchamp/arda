@@ -21,7 +21,7 @@ linter.unusedVariables.analyzeTactics = true
 
 [[lean_lib]]
 name = "ArdaCore"
-roots = ["Arda.Types"]
+roots = ["Arda.Types", "Arda.Seed", "Arda.Source", "Arda.Campaign", "Arda.Hygiene"]
 
 [[lean_lib]]
 name = "Arda"

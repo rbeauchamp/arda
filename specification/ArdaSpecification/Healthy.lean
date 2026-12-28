@@ -33,19 +33,76 @@ def readingRank : PriorArtState → Nat
   | .readVerified => 2
 
 def forbiddenLocalPathTokens : List String :=
-  [ "/Users/", "/home/", "file:///", ":\\Users\\" ]
+  [ "/Users/"
+  , "/home/"
+  , "/var/folders/"
+  , "/private/var/"
+  , "/tmp/"
+  , "/opt/homebrew/"
+  , "file://"
+  , "C:\\"
+  , "C:/"
+  , "D:\\"
+  , ":\\Users\\" ]
 
 def forbiddenAnchoringTokens : List String :=
-  [ "self-assessed confidence"
+  [ "breakthrough"
+  , "revolutionary"
+  , "game-changing"
+  , "groundbreaking"
+  , "clearly superior"
+  , "obviously superior"
+  , "dramatic improvement"
+  , "undeniably"
+  , "spectacular"
+  , "confidence:"
+  , "self-assessed"
   , "confidence score"
+  , "confidence level"
+  , "% confident"
+  , "high confidence"
+  , "very confident"
   , "unexecuted ranking"
+  , "unexecuted projection"
+  , "projected speedup"
+  , "expected speedup"
+  , "predicted speedup"
+  , "extrapolated gain"
+  , "anticipated improvement"
+  , "preliminary ranking"
   , "strongly recommend accept"
   , "we recommend accepting"
-  , "clearly deserves acceptance"
-  , "guaranteed breakthrough" ]
+  , "clearly deserves acceptance" ]
 
 def containsTokenCI (token text : String) : Prop :=
   token.toList.map Char.toLower <:+: text.toList.map Char.toLower
+
+def safeRelativePath (p : String) : Prop :=
+  nonBlankText p ∧
+  p.toList.head? ≠ some '/' ∧
+  ¬ containsTokenCI ".." p ∧
+  ¬ containsTokenCI "\\" p ∧
+  ∀ tok ∈ forbiddenLocalPathTokens, ¬ containsTokenCI tok p
+
+def allowedArtifactKind : StageKind → ArtifactKind → Prop
+  | _, .investigatorScratch => False
+  | .publicHandoff, .rawHoldoutPayload => False
+  | _, _ => True
+
+def hasBangFramingAux : Option Char → List Char → Bool
+  | _, [] => false
+  | prev, '!' :: rest =>
+    let isNotEq := match rest with | '=' :: _ => true | _ => false
+    let isImage := match rest with | '[' :: _ => true | _ => false
+    let isAlert := prev == some '['
+    if isNotEq || isImage || isAlert then
+      hasBangFramingAux (some '!') rest
+    else
+      true
+  | _, c :: rest => hasBangFramingAux (some c) rest
+
+def hasBangFraming (s : String) : Bool :=
+  hasBangFramingAux none s.toList
 
 def sumDurationsMs : List ComputeEntry → Nat
   | [] => 0
@@ -55,9 +112,11 @@ def HealthySeedLedger (ledger : SeedLedger) : Prop :=
   ledger.entries ≠ [] ∧
   (∀ e ∈ ledger.entries, nonBlankText e.origin) ∧
   (ledger.entries.map (·.seed)).Nodup ∧
-  (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds)
+  (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds) ∧
+  (∀ s ∈ ledger.previousRetiredHoldoutSeeds, s ∈ ledger.retiredHoldoutSeeds)
 
 def HealthyPriorArtAudit (audit : PriorArtAudit) : Prop :=
+  nonBlankText audit.searchScope ∧
   (∀ r ∈ audit.records, nonBlankText r.sourceId) ∧
   (audit.records.map (·.sourceId)).Nodup ∧
   (∀ r ∈ audit.records, nonBlankText r.revisionPin) ∧
@@ -74,7 +133,12 @@ def HealthyPriorArtAudit (audit : PriorArtAudit) : Prop :=
       (prev.state = .readVerified →
         curr.provenanceSha256 = prev.provenanceSha256 ∧
         curr.inspectedSpan = prev.inspectedSpan)) ∧
-  (∀ refId ∈ audit.referencedSourceIds, refId ∈ audit.records.map (·.sourceId)) ∧
+  (∀ cit ∈ audit.citations,
+    cit.sourceId ∈ audit.records.map (·.sourceId) ∧
+    ∀ r ∈ audit.records, r.sourceId = cit.sourceId →
+      (∀ pin, cit.pinnedRevisionPin = some pin → r.revisionPin = pin) ∧
+      (∀ h, cit.pinnedSha256 = some h → sha256Digest h ∧ r.provenanceSha256 = some h) ∧
+      (cit.requiresReadVerified = true → r.state = .readVerified)) ∧
   (audit.requiresZeroUnreadPredating = true →
     ∀ r ∈ audit.records, r.predatesClaim = true → r.state = .readVerified)
 
@@ -97,6 +161,7 @@ def HealthyCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
   nonBlankText p.governance.targetProject ∧
   ¬ isSelfTargetArda p.governance.targetProject ∧
   p.governance.campaignState = .active ∧
+  p.governance.integrityViolationDetected = false ∧
   (∀ a ∈ p.governance.actors, nonBlankText a.actorId) ∧
   (∃ a ∈ p.governance.actors, a.role = .authOrResolver) ∧
   (∃ a ∈ p.governance.actors, a.role = .investigator) ∧
@@ -107,14 +172,23 @@ def HealthyCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
   (∀ r ∈ p.governance.reviews, ⟨r.refereeId, .blindReferee⟩ ∈ p.governance.actors) ∧
   (p.governance.reviews.map fun r => (r.packetId, r.refereeId)).Nodup ∧
   (∀ r ∈ p.governance.reviews, r.verdict ≠ .disqualifyingRejection) ∧
+  (∀ r ∈ p.governance.reviews,
+    (r.verdict = .repairableDefect →
+      r.openDefectIds ≠ [] ∧ ∀ d ∈ r.openDefectIds, nonBlankText d) ∧
+    (r.verdict ≠ .repairableDefect → r.openDefectIds = [])) ∧
   (∀ r ∈ p.governance.reviews, r.packetId = p.governance.finalPacketId → r.verdict = .accepted) ∧
+  (∀ r ∈ p.governance.reviews, ∀ d ∈ r.openDefectIds, d ∈ p.governance.resolvedDefectIds) ∧
   (p.governance.reviews.filter fun r => r.packetId == p.governance.finalPacketId).length ≥
     minRefereesFor p.claim.proposedOutcome ∧
   p.claim.epistemicStatuses ≠ [] ∧
   (∀ s ∈ p.claim.epistemicStatuses, ¬ disallowedStatusFor p.claim.proposedOutcome s) ∧
   (∃ s ∈ p.claim.epistemicStatuses, supportingStatusFor p.claim.proposedOutcome s) ∧
-  p.grounding.missingSiblingCausalDiagnosisCount = 0 ∧
-  p.claim.hasReproductionSpec = true ∧
+  (∀ h ∈ p.grounding.siblingDiagnoses,
+    (h.status = .falsified ∨ h.status = .unresolved) →
+      nonBlankText h.hypothesisId ∧
+      h.bundledInHandoff = true ∧
+      ∃ diag, h.causalDiagnosis = some diag ∧ nonBlankText diag) ∧
+  nonBlankText p.claim.reproductionSpec ∧
   (p.claim.proposedOutcome = .verifiedDiscoveryCandidate →
     p.claim.noveltyClass = .structuralNovelty ∧
     p.claim.hypothesisFrozen = true ∧
@@ -131,23 +205,34 @@ def HealthyCampaignOutcome (p : CampaignOutcomeProposal) : Prop :=
         p.confirmation.hasIndependentMachineCheckedProof = true ∧
         .machineChecked ∈ p.claim.epistemicStatuses) ∧
   (p.claim.proposedOutcome = .provedObstructionOrNegativeLesson →
-    p.grounding.hasVerbatimCausalDiagnosis = true) ∧
+    ∃ diag, p.grounding.primaryCausalDiagnosis = some diag ∧ nonBlankText diag) ∧
   (p.claim.proposedOutcome = .verifiedPriorArtBaseline →
     p.claim.noveltyClass = .priorArtAdaptation ∧ p.grounding.readVerifiedPriorArtCount ≥ 1)
 
 def HealthyCleanRoomManifest (m : StagedManifest) : Prop :=
   m.expectedFrozenArtifacts ≠ [] ∧
-  (∀ p ∈ m.expectedFrozenArtifacts, nonBlankText p) ∧
-  m.expectedFrozenArtifacts.Nodup ∧
-  (∀ a ∈ m.stagedArtifacts, nonBlankText a.path) ∧
+  (m.expectedFrozenArtifacts.map (·.path)).Nodup ∧
   (m.stagedArtifacts.map (·.path)).Nodup ∧
-  (∀ p ∈ m.expectedFrozenArtifacts, p ∈ m.stagedArtifacts.map (·.path)) ∧
-  (∀ a ∈ m.stagedArtifacts, ∀ tok ∈ forbiddenLocalPathTokens,
-    ¬ containsTokenCI tok a.path ∧ ¬ containsTokenCI tok a.content) ∧
-  (∀ a ∈ m.stagedArtifacts, ∀ tok ∈ forbiddenAnchoringTokens,
-    ¬ containsTokenCI tok a.content) ∧
+  (∀ f ∈ m.expectedFrozenArtifacts,
+    safeRelativePath f.path ∧
+    sha256Digest f.expectedSha256 ∧
+    allowedArtifactKind m.stageKind f.kind ∧
+    f.path ∈ m.stagedArtifacts.map (·.path)) ∧
+  (∀ a ∈ m.stagedArtifacts,
+    safeRelativePath a.path ∧
+    sha256Digest a.contentSha256 ∧
+    allowedArtifactKind m.stageKind a.kind ∧
+    a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
+    (∀ tok ∈ forbiddenLocalPathTokens, ¬ containsTokenCI tok a.content) ∧
+    (a.kind = .narrativeDoc →
+      hasBangFraming a.content = false ∧
+      ∀ tok ∈ forbiddenAnchoringTokens, ¬ containsTokenCI tok a.content) ∧
+    (a.kind = .primaryEvidence →
+      ∀ tok ∈ forbiddenAnchoringTokens, ¬ containsTokenCI tok a.content)) ∧
+  (∀ f ∈ m.expectedFrozenArtifacts, ∀ a ∈ m.stagedArtifacts,
+    f.path = a.path → a.kind = f.kind ∧ a.contentSha256 = f.expectedSha256) ∧
   m.computeLedger.budgetCapMs > 0 ∧
-  (∀ e ∈ m.computeLedger.entries, nonBlankText e.runId) ∧
+  (∀ e ∈ m.computeLedger.entries, nonBlankText e.runId ∧ nonBlankText e.evidenceRef) ∧
   (m.computeLedger.entries.map (·.runId)).Nodup ∧
   sumDurationsMs m.computeLedger.entries = m.computeLedger.rawEvidenceTotalMs ∧
   m.computeLedger.rawEvidenceTotalMs ≤ m.computeLedger.budgetCapMs

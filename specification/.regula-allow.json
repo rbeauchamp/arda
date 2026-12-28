@@ -28,6 +28,18 @@
     {
       "rule": "RG3010",
       "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.BlindSecondModel",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports BlindSecondModel for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Comparison",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Comparison for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
       "imported": "ArdaSpecification.Explanations",
       "reason": "Top-level ArdaSpecification barrel intentionally re-exports Explanations for spec-check and downstream importers."
     },
@@ -36,6 +48,24 @@
       "module": "ArdaSpecification",
       "imported": "ArdaSpecification.Deliverables",
       "reason": "Top-level ArdaSpecification barrel intentionally re-exports Deliverables for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Refinement",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Refinement for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Implementations",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Implementations for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Required",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Required for spec-check and downstream importers."
     }
   ]
 }

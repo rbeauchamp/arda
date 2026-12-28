@@ -19,8 +19,8 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every ledger, decides_valid_seeds requires f ledger = CheckVerdict.admitted iff ValidSeedLedger ledger: entries is non-empty, every entry has non-blank origin text, all seeds across exploratory, blindHoldout, and sealedTarget namespaces are pairwise distinct (Nodup), and no entry reuses a seed in retiredHoldoutSeeds."
-        rulesOut := "Admitting empty seed ledgers, blank seed origins, duplicate seeds within a namespace, cross-namespace seed collisions, or reuse of permanently retired holdout seeds; or refusing a valid seed ledger."
+    [ { requires := "For every ledger, decides_valid_seeds requires f ledger = CheckVerdict.admitted iff ValidSeedLedger ledger: entries is non-empty, every entry has non-blank origin text, all seeds across exploratory, blindHoldout, and sealedTarget namespaces are pairwise distinct (Nodup), no entry reuses a seed in retiredHoldoutSeeds, and every seed in previousRetiredHoldoutSeeds remains in retiredHoldoutSeeds."
+        rulesOut := "Admitting empty seed ledgers, blank seed origins, duplicate seeds within a namespace, cross-namespace seed collisions, reuse of permanently retired holdout seeds, or non-monotonic dropping of previously retired holdout seeds; or refusing a valid seed ledger."
         allows := "Any total validator returning admitted on every valid seed ledger and refused on every invalid seed ledger."
         freedom := "Fixes acceptance uniquely on every SeedLedger." }
     , { requires := "For every ledger and refused verdict (primary, extras), refusal_sound requires SeedRefusal ledger primary and SeedRefusal ledger r for every r in extras."
@@ -28,11 +28,11 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
         allows := "Returning any non-empty list of holding SeedRefusal diagnostics when multiple defects hold simultaneously."
         freedom := "Choice of primary and extra SeedError diagnostics among holding defects on invalid ledgers (ValidateSeedsFreedom)." } ]
   vocab :=
-    [ { requires := "ValidSeedLedger holds iff entries is non-empty, every entry has non-blank origin text, seeds are pairwise distinct across all namespaces, and no entry appears in retiredHoldoutSeeds."
-        rulesOut := "Empty ledgers, blank origins, duplicate or colliding seeds, and retired holdout seed reuse."
-        allows := "Any non-empty disjoint seed partition over exploratory, blindHoldout, and sealedTarget disjoint from retiredHoldoutSeeds."
+    [ { requires := "ValidSeedLedger holds iff entries is non-empty, every entry has non-blank origin text, seeds are pairwise distinct across all namespaces, no entry appears in retiredHoldoutSeeds, and previousRetiredHoldoutSeeds is a subset of retiredHoldoutSeeds."
+        rulesOut := "Empty ledgers, blank origins, duplicate or colliding seeds, retired holdout seed reuse, and non-monotonic holdout un-retirement."
+        allows := "Any non-empty disjoint seed partition over exploratory, blindHoldout, and sealedTarget with monotonically growing retiredHoldoutSeeds."
         freedom := "Predicate defining exact seed-ledger admissibility." }
-    , { requires := "SeedRefusal holds of (ledger, err) iff err is one of the five closed SeedError constructors and its exact defect holds of ledger."
+    , { requires := "SeedRefusal holds of (ledger, err) iff err is one of the six closed SeedError constructors and its exact defect holds of ledger."
         rulesOut := "Unfounded seed refusal reasons."
         allows := "Any holding SeedError constructor on an invalid ledger."
         freedom := "Predicate defining grounded seed refusal diagnostics." } ]
@@ -62,6 +62,17 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
             rulesOut := "Re-allocating a spent blind holdout seed in any current or future campaign."
             allows := "Refusing with retiredHoldoutReuse or another holding SeedRefusal."
             freedom := "Fixes refusal on every retired holdout reuse." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses dropping a previously retired holdout seed", .entailment,
+          fun f => ∀ (ledger : SeedLedger) (s : UInt64),
+            s ∈ ledger.previousRetiredHoldoutSeeds → s ∉ ledger.retiredHoldoutSeeds →
+            f ledger ≠ .admitted⟩
+        holds := validateSeeds_refuses_retired_holdout_dropped
+        gloss :=
+          { requires := "Any subject meeting validateSeedsRecord refuses any ledger that removes a previously retired holdout seed from retiredHoldoutSeeds."
+            rulesOut := "Silently un-retiring spent holdout seeds across campaigns."
+            allows := "Refusing with retiredHoldoutDropped or another holding SeedRefusal."
+            freedom := "Fixes monotonic holdout retirement across campaigns." }
         settled := .unsettled } ]
 
 def validatePriorArtExplained : Explanation validatePriorArtRecord where
@@ -72,8 +83,8 @@ def validatePriorArtExplained : Explanation validatePriorArtRecord where
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every audit, decides_valid_prior_art requires f audit = CheckVerdict.admitted iff ValidPriorArtAudit audit: every record has non-blank unique sourceId and non-blank revisionPin; readVerified records carry a 64-character lowercase hexadecimal SHA-256 provenanceSha256 and non-blank inspectedSpan while non-readVerified records carry none for both; every record in previousRecords persists with the same revisionPin, monotonically non-decreasing reading rank, and unchanged readVerified provenance and span; every referencedSourceIds entry exists in records; and when requiresZeroUnreadPredating is true, every predating record is readVerified."
-        rulesOut := "Admitting blank or duplicate source IDs, blank revision pins, missing or malformed SHA-256 provenance on readVerified records, provenance attached to unread or abstractOnly records, dropped previous sources, in-place revision-pin mutation, prior-art reading downgrades, mutated verified provenance, unknown prior-art ID cross-references, or unread/abstractOnly predating sources when zero-unread blocking is required."
+    [ { requires := "For every audit, decides_valid_prior_art requires f audit = CheckVerdict.admitted iff ValidPriorArtAudit audit: searchScope is non-blank; every record has non-blank unique sourceId and non-blank revisionPin; readVerified records carry a 64-character lowercase hexadecimal SHA-256 provenanceSha256 and non-blank inspectedSpan while non-readVerified records carry none for both; every record in previousRecords persists with the same revisionPin, monotonically non-decreasing reading rank, and unchanged readVerified provenance and span; every citation in citations references a sourceId present in records matching any pinnedRevisionPin, any canonical lowercase 64-hex pinnedSha256, and any requiresReadVerified constraint; and when requiresZeroUnreadPredating is true, every predating record in the local ledger is readVerified (objective domain-wide completeness outside the local ledger remains an external boundary)."
+        rulesOut := "Admitting blank search scopes, blank or duplicate source IDs, blank revision pins, missing or malformed SHA-256 provenance on readVerified records, provenance attached to unread or abstractOnly records, dropped previous sources, in-place revision-pin mutation, prior-art reading downgrades, mutated verified provenance, unknown prior-art citation IDs (such as PC-06 when only PC-02 exists), mismatched pinned revision or SHA-256 digests, unverified citations marked requiresReadVerified, or unread/abstractOnly predating sources when zero-unread blocking is active."
         allows := "Any total validator admitting every compliant monotonic prior-art ledger and refusing every violation."
         freedom := "Fixes acceptance uniquely on every PriorArtAudit." }
     , { requires := "For every audit and refused verdict (primary, extras), refusal_sound requires PriorArtRefusal audit primary and PriorArtRefusal audit r for every r in extras."
@@ -81,11 +92,11 @@ def validatePriorArtExplained : Explanation validatePriorArtRecord where
         allows := "Returning any non-empty list of holding PriorArtRefusal diagnostics when multiple defects hold simultaneously."
         freedom := "Choice of primary and extra PriorArtError diagnostics among holding defects on invalid audits (ValidatePriorArtFreedom)." } ]
   vocab :=
-    [ { requires := "ValidPriorArtAudit holds iff all source IDs, revision pins, SHA-256 provenance bindings, SM2 monotonic transitions from previousRecords, cross-references, and conditional zero-unread predating requirements hold."
-        rulesOut := "Non-monotonic prior-art transitions, unverified provenance, broken cross-references, and unblocked unread predating sources."
+    [ { requires := "ValidPriorArtAudit holds iff searchScope, source IDs, revision pins, SHA-256 provenance bindings, SM2 monotonic transitions from previousRecords, revision-pinned and SHA-256-pinned citations, and conditional local zero-unread predating requirements all hold."
+        rulesOut := "Blank search scopes, non-monotonic prior-art transitions, unverified provenance, broken or mismatched citations, and unblocked unread predating sources."
         allows := "Every revision-pinned monotonic prior-art ledger."
         freedom := "Predicate defining exact prior-art audit admissibility." }
-    , { requires := "PriorArtRefusal holds of (audit, err) iff err is one of the thirteen closed PriorArtError constructors and its exact defect holds of audit."
+    , { requires := "PriorArtRefusal holds of (audit, err) iff err is one of the seventeen closed PriorArtError constructors and its exact defect holds of audit."
         rulesOut := "Unfounded prior-art refusal reasons."
         allows := "Any holding PriorArtError constructor on an invalid audit."
         freedom := "Predicate defining grounded prior-art refusal diagnostics." } ]
@@ -104,17 +115,29 @@ def validatePriorArtExplained : Explanation validatePriorArtRecord where
             allows := "Refusing with priorArtDowngrade or another holding PriorArtRefusal."
             freedom := "Fixes refusal on every SM2 reading downgrade." }
         settled := .unsettled }
-    , { consequence := ⟨"refuses unknown prior-art ID cross-reference", .entailment,
-          fun f => ∀ (audit : PriorArtAudit) (refId : String),
-            refId ∈ audit.referencedSourceIds →
-            refId ∉ audit.records.map PriorArtRecord.sourceId →
+    , { consequence := ⟨"refuses unknown prior-art ID citation", .entailment,
+          fun f => ∀ (audit : PriorArtAudit) (cit : PriorArtCitation),
+            cit ∈ audit.citations →
+            cit.sourceId ∉ audit.records.map PriorArtRecord.sourceId →
             f audit ≠ .admitted⟩
         holds := validatePriorArt_refuses_unknown_reference
         gloss :=
-          { requires := "Any subject meeting validatePriorArtRecord refuses any audit whose referencedSourceIds names an ID absent from records."
-            rulesOut := "Dangling or mismatched prior-art ID citations."
+          { requires := "Any subject meeting validatePriorArtRecord refuses any audit whose citations name an ID absent from records."
+            rulesOut := "Dangling or wrong-ID prior-art citations."
             allows := "Refusing with unknownPriorArtReference or another holding PriorArtRefusal."
-            freedom := "Fixes refusal on every unknown prior-art ID reference." }
+            freedom := "Fixes refusal on every unknown prior-art citation." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses citation whose pinned SHA-256 disagrees with source provenance", .entailment,
+          fun f => ∀ (audit : PriorArtAudit) (cit : PriorArtCitation) (r : PriorArtRecord) (h : String),
+            cit ∈ audit.citations → r ∈ audit.records → r.sourceId = cit.sourceId →
+            cit.pinnedSha256 = some h → r.provenanceSha256 ≠ some h →
+            f audit ≠ .admitted⟩
+        holds := validatePriorArt_refuses_citation_sha256_mismatch
+        gloss :=
+          { requires := "Any subject meeting validatePriorArtRecord refuses any audit where a citation's pinnedSha256 disagrees with the referenced record's provenanceSha256."
+            rulesOut := "Stale or mismatched SHA-256 citation pins."
+            allows := "Refusing with citationSha256Mismatch or another holding PriorArtRefusal."
+            freedom := "Fixes refusal on every SHA-256 citation pin mismatch." }
         settled := .unsettled }
     , { consequence := ⟨"refuses unread or abstractOnly predating source when zero-unread blocking is active", .entailment,
           fun f => ∀ (audit : PriorArtAudit) (r : PriorArtRecord),
@@ -126,7 +149,7 @@ def validatePriorArtExplained : Explanation validatePriorArtRecord where
           { requires := "Any subject meeting validatePriorArtRecord refuses any audit with requiresZeroUnreadPredating = true that retains a predating source in unread or abstractOnly state."
             rulesOut := "Promoting overlapping discovery claims while predating sources remain unread or abstract-only."
             allows := "Refusing with unreadPredatingSource or another holding PriorArtRefusal."
-            freedom := "Fixes refusal whenever zero-unread predating blocking fails." }
+            freedom := "Fixes refusal whenever local zero-unread predating blocking fails." }
         settled := .unsettled } ]
 
 def validateCampaignOutcomeExplained : Explanation validateCampaignOutcomeRecord where
@@ -137,8 +160,8 @@ def validateCampaignOutcomeExplained : Explanation validateCampaignOutcomeRecord
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every proposal p and outcome out, decides_valid_outcome requires f p = AdmissionResult.admitted out iff ValidCampaignOutcome p and out = p.claim.proposedOutcome: external non-arda target, active campaign state, non-blank pairwise disjoint AuthOrResolver/Investigator/BlindReferee roles with assigned referees, unique (packetId, refereeId) pairs (U1), zero disqualifyingRejection verdicts across all packets, all final-packet reviews accepted meeting the outcome minimum (>= 2 for Discovery, >= 1 for Obstruction/Baseline), honest non-empty epistemic statuses with no forbidden status and at least one qualifying status, zero missing sibling causal diagnoses, mandatory reproduction specification, and all outcome-specific novelty, freeze, prior-art, rival-steelman, holdout/proof confirmation, and causal-diagnosis invariants."
-        rulesOut := "Self-improvement targeting arda, non-active states teleporting to HandoffReady, role overlap or unassigned referees, duplicate referee spoofing, HandoffReady after any disqualifyingRejection, unsettled final-packet repairable defects, fewer than 2 referees on Discovery, non-structural novelty or failed holdout or missing confirmatory verification or unread predating prior art on Discovery, missing verbatim causal diagnosis on Obstruction or falsified/unresolved siblings, missing read-verified grounding or wrong novelty on Baseline, or returning an outcome different from p.claim.proposedOutcome."
+    [ { requires := "For every proposal p and outcome out, decides_valid_outcome requires f p = AdmissionResult.admitted out iff ValidCampaignOutcome p and out = p.claim.proposedOutcome: external non-arda target, active campaign state, zero detected integrity violations, non-blank pairwise disjoint AuthOrResolver/Investigator/BlindReferee roles with assigned referees, unique (packetId, refereeId) pairs (U1), zero disqualifyingRejection verdicts across all packets, well-formed non-empty non-blank openDefectIds on repairableDefect reviews and empty openDefectIds otherwise, all final-packet reviews accepted, every prior open defect ID resolved in resolvedDefectIds, final-packet referee count meeting the outcome minimum (>= 2 for Discovery, >= 1 for Obstruction/Baseline), honest non-empty epistemic statuses with no forbidden status and at least one qualifying status, verbatim non-blank bundled causal diagnoses for every falsified or unresolved sibling hypothesis, non-blank reproduction specification, and all outcome-specific novelty, freeze, prior-art, rival-steelman, holdout/proof confirmation, and verbatim primary causal-diagnosis invariants."
+        rulesOut := "Self-improvement targeting arda, non-active states teleporting to HandoffReady, detected integrity violations bypassing TerminalHalt, role overlap or unassigned referees, duplicate referee spoofing, HandoffReady after any disqualifyingRejection, malformed or unresolved cross-round repairable defects, unsettled final-packet repairable defects, fewer than 2 referees on Discovery, non-structural novelty or failed holdout or missing confirmatory verification or unread predating prior art on Discovery, missing verbatim causal diagnosis on Obstruction or falsified/unresolved siblings, blank reproductionSpec, missing read-verified grounding or wrong novelty on Baseline, or returning an outcome different from p.claim.proposedOutcome."
         allows := "Admitting every compliant Verified Discovery Candidate, Proved Obstruction or Negative Lesson, and Verified Prior-Art Baseline proposal with its exact proposedOutcome."
         freedom := "Fixes acceptance and certified OutcomeKind uniquely on every CampaignOutcomeProposal." }
     , { requires := "For every proposal p and refused verdict (primary, extras), refusal_sound requires OutcomeRefusal p primary and OutcomeRefusal p r for every r in extras."
@@ -146,11 +169,11 @@ def validateCampaignOutcomeExplained : Explanation validateCampaignOutcomeRecord
         allows := "Returning any non-empty list of holding OutcomeRefusal diagnostics when multiple defects hold simultaneously."
         freedom := "Choice of primary and extra OutcomeError diagnostics among holding defects on invalid proposals (ValidateCampaignOutcomeFreedom)." } ]
   vocab :=
-    [ { requires := "ValidCampaignOutcome holds iff all external-target, lifecycle-state, role-separation, blind-review, epistemic-status, sibling-diagnosis, reproduction-spec, and outcome-specific completion invariants hold of p."
+    [ { requires := "ValidCampaignOutcome holds iff all external-target, lifecycle-state, integrity, role-separation, blind-review, bound-defect-resolution, epistemic-status, verbatim sibling-diagnosis, reproduction-spec, and outcome-specific completion invariants hold of p."
         rulesOut := "Proposals violating any campaign completion invariant from INTENT.md and the conceptual domain model."
         allows := "All three honest completing campaign outcomes."
         freedom := "Predicate defining exact campaign outcome admissibility." }
-    , { requires := "OutcomeRefusal holds of (p, err) iff err is one of the twenty-six closed OutcomeError cases (thirteen governance, thirteen claim) and its exact defect holds of p."
+    , { requires := "OutcomeRefusal holds of (p, err) iff err is one of the twenty-nine closed OutcomeError cases (sixteen governance, thirteen claim) and its exact defect holds of p."
         rulesOut := "Unfounded outcome refusal reasons."
         allows := "Any holding OutcomeError on an invalid proposal."
         freedom := "Predicate defining grounded outcome refusal diagnostics." } ]
@@ -230,6 +253,17 @@ def validateCampaignOutcomeExplained : Explanation validateCampaignOutcomeRecord
             rulesOut := "Inflating parameter retuning or prior-art adaptations into discovery claims."
             allows := "Refusing with invalidNoveltyForOutcome or another holding OutcomeRefusal."
             freedom := "Fixes structural-novelty requirement for discovery." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses unresolved prior bound repairable defect", .entailment,
+          fun f => ∀ (p : CampaignOutcomeProposal) (r : BlindReviewRecord) (d : String) (out : OutcomeKind),
+            r ∈ p.governance.reviews → d ∈ r.openDefectIds →
+            d ∉ p.governance.resolvedDefectIds → f p ≠ .admitted out⟩
+        holds := validateCampaignOutcome_refuses_unresolved_prior_defect
+        gloss :=
+          { requires := "Any subject meeting validateCampaignOutcomeRecord refuses any proposal with a prior bound defect ID absent from resolvedDefectIds."
+            rulesOut := "Silently dropping open Repairable Defects across review rounds."
+            allows := "Refusing with unresolvedPriorDefect or another holding OutcomeRefusal."
+            freedom := "Fixes cross-round bound defect tracking." }
         settled := .unsettled } ]
 
 def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
@@ -240,8 +274,8 @@ def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every manifest m, decides_valid_clean_room requires f m = CheckVerdict.admitted iff ValidCleanRoomManifest m: expectedFrozenArtifacts is non-empty, non-blank, duplicate-free, and fully covered by non-blank duplicate-free stagedArtifacts; zero staged artifacts contain machine-local path markers in path or content or anti-anchoring markers in content (case-insensitively); budgetCapMs > 0; computeLedger entries have non-blank unique runIds; itemizedDurationMs equals rawEvidenceTotalMs; and rawEvidenceTotalMs <= budgetCapMs."
-        rulesOut := "Empty frozen manifest lists, blank or duplicate paths, omitted frozen artifacts during staging, machine-local path leaks, embedded anti-anchoring framing, zero compute caps, blank or duplicate run IDs, unitemized compute-ledger gaps, and budget overruns."
+    [ { requires := "For every manifest m, decides_valid_clean_room requires f m = CheckVerdict.admitted iff ValidCleanRoomManifest m: expectedFrozenArtifacts is non-empty; both expectedFrozenArtifacts and stagedArtifacts have duplicate-free safe relative paths, canonical lowercase 64-hex SHA-256 digests, and stage-permitted ArtifactKinds (zero investigatorScratch anywhere, zero rawHoldoutPayload in publicHandoff) in exact 1:1 bijection with matching kind and SHA-256; zero staged artifacts contain machine-local path markers in content; narrativeDoc artifacts have zero exclamation framing (allowing !=, ![, and [!) and zero anti-anchoring markers; primaryEvidence artifacts have zero anti-anchoring markers; budgetCapMs > 0; computeLedger entries have non-blank unique runIds and non-blank evidenceRefs; itemizedDurationMs equals rawEvidenceTotalMs; and rawEvidenceTotalMs <= budgetCapMs."
+        rulesOut := "Empty frozen manifests, unsafe or duplicate paths, invalid or tampered SHA-256 digests, smuggled unmanifested or scratch artifacts, raw holdout payloads in public handoffs, omitted frozen artifacts, machine-local path leaks, narrative exclamation framing, embedded anti-anchoring framing in narrative or primary evidence, zero compute caps, blank or duplicate run IDs, unlinked compute entries, unitemized compute-ledger gaps, and budget overruns."
         allows := "Any total validator admitting every clean-room staged manifest and refusing every violation."
         freedom := "Fixes acceptance uniquely on every StagedManifest." }
     , { requires := "For every manifest m and refused verdict (primary, extras), refusal_sound requires CleanRoomRefusal m primary and CleanRoomRefusal m r for every r in extras."
@@ -249,48 +283,83 @@ def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
         allows := "Returning any non-empty list of holding CleanRoomRefusal diagnostics when multiple defects hold simultaneously."
         freedom := "Choice of primary and extra CleanRoomError diagnostics among holding defects on invalid manifests (ValidateCleanRoomFreedom)." } ]
   vocab :=
-    [ { requires := "ValidCleanRoomManifest holds iff frozen artifact completeness, local-path and anti-anchoring hygiene, and compute-ledger reconciliation and budget bounds all hold of m."
-        rulesOut := "Incomplete, contaminated, anchoring, unreconciled, or over-budget clean-room packets."
+    [ { requires := "ValidCleanRoomManifest holds iff 1:1 frozen-artifact bijection, SHA-256 integrity, safe relative paths, stage-scoped artifact kinds, local-path and anti-anchoring/exclamation hygiene, and evidence-linked compute-ledger reconciliation and budget bounds all hold of m."
+        rulesOut := "Incomplete, unmanifested, tampered, contaminated, anchoring, unreconciled, or over-budget clean-room packets."
         allows := "Every clean-room manifest satisfying all staging and compute invariants."
         freedom := "Predicate defining exact clean-room manifest admissibility." }
-    , { requires := "CleanRoomRefusal holds of (m, err) iff err is one of the nine closed CleanRoomError constructors (including the three HygieneViolation cases) and its exact defect holds of m."
+    , { requires := "CleanRoomRefusal holds of (m, err) iff err is one of the twenty closed CleanRoomRefusal cases mapping to the nine CleanRoomError constructors (including eight HygieneViolation cases) and its exact defect holds of m."
         rulesOut := "Unfounded clean-room refusal reasons."
         allows := "Any holding CleanRoomError on an invalid manifest."
         freedom := "Predicate defining grounded clean-room refusal diagnostics." } ]
   restatement := .unconfirmed
   consequences :=
-    [ { consequence := ⟨"refuses machine-local path leaks in staged artifacts", .entailment,
+    [ { consequence := ⟨"refuses machine-local path leaks in staged artifact content", .entailment,
           fun f => ∀ (m : StagedManifest) (a : StagedArtifact) (mk : String),
             a ∈ m.stagedArtifacts → mk ∈ localPathMarkers →
-            (ContainsMarker mk a.path ∨ ContainsMarker mk a.content) → f m ≠ .admitted⟩
+            ContainsMarker mk a.content → f m ≠ .admitted⟩
         holds := validateCleanRoom_refuses_local_path_leak
         gloss :=
-          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest whose staged artifact path or content contains a local-path marker."
+          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest whose staged artifact content contains a machine-local path marker."
             rulesOut := "Leaking machine-local filesystem paths into staged referee packets."
             allows := "Refusing with hygieneViolation (localPathLeak ...) or another holding CleanRoomRefusal."
             freedom := "Fixes public-custody local-path refusal." }
         settled := .unsettled }
-    , { consequence := ⟨"refuses embedded anti-anchoring framing in staged artifacts", .entailment,
+    , { consequence := ⟨"refuses embedded anti-anchoring framing in narrative or primary evidence", .entailment,
           fun f => ∀ (m : StagedManifest) (a : StagedArtifact) (mk : String),
-            a ∈ m.stagedArtifacts → mk ∈ antiAnchoringMarkers →
+            a ∈ m.stagedArtifacts →
+            (a.kind = .narrativeDoc ∨ a.kind = .primaryEvidence) →
+            mk ∈ antiAnchoringMarkers →
             ContainsMarker mk a.content → f m ≠ .admitted⟩
         holds := validateCleanRoom_refuses_anti_anchoring
         gloss :=
-          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest whose staged artifact content contains a closed anti-anchoring marker."
-            rulesOut := "Embedding self-assessed confidence scores, unexecuted rankings, or persuasive acceptance framing inside staged artifacts."
+          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest whose narrativeDoc or primaryEvidence artifact contains a closed anti-anchoring marker."
+            rulesOut := "Embedding hype framing, self-assessed confidence scores, unexecuted projections, or persuasive acceptance framing inside staged artifacts."
             allows := "Refusing with hygieneViolation (embeddedAntiAnchoring ...) or another holding CleanRoomRefusal."
             freedom := "Fixes embedded anti-anchoring refusal." }
         settled := .unsettled }
+    , { consequence := ⟨"refuses exclamation framing in narrative documents", .entailment,
+          fun f => ∀ (m : StagedManifest) (a : StagedArtifact),
+            a ∈ m.stagedArtifacts → a.kind = .narrativeDoc →
+            HasExclamationFraming a.content = true → f m ≠ .admitted⟩
+        holds := validateCleanRoom_refuses_exclamation_framing
+        gloss :=
+          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest whose narrativeDoc contains exclamation framing (excluding !=, ![, and [!)."
+            rulesOut := "Persuasive exclamation framing in referee-facing narratives while preserving inequality, image, and alert syntax."
+            allows := "Refusing with hygieneViolation (exclamationFraming ...) or another holding CleanRoomRefusal."
+            freedom := "Fixes narrative exclamation framing refusal." }
+        settled := .unsettled }
     , { consequence := ⟨"refuses missing frozen artifact in staged manifest", .entailment,
-          fun f => ∀ (m : StagedManifest) (p : String),
-            p ∈ m.expectedFrozenArtifacts → p ∉ m.stagedArtifacts.map StagedArtifact.path →
+          fun f => ∀ (m : StagedManifest) (x : FrozenArtifactEntry),
+            x ∈ m.expectedFrozenArtifacts → x.path ∉ m.stagedArtifacts.map StagedArtifact.path →
             f m ≠ .admitted⟩
         holds := validateCleanRoom_refuses_missing_frozen_artifact
         gloss :=
           { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest where an expected frozen artifact is absent from stagedArtifacts."
             rulesOut := "Omitting locked artifacts during clean-room staging."
             allows := "Refusing with hygieneViolation (missingFrozenArtifact ...) or another holding CleanRoomRefusal."
-            freedom := "Fixes 1:1 frozen-artifact staging completeness." }
+            freedom := "Fixes forward frozen-artifact completeness." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses unmanifested staged artifact", .entailment,
+          fun f => ∀ (m : StagedManifest) (a : StagedArtifact),
+            a ∈ m.stagedArtifacts → a.path ∉ m.expectedFrozenArtifacts.map FrozenArtifactEntry.path →
+            f m ≠ .admitted⟩
+        holds := validateCleanRoom_refuses_unmanifested_staged_artifact
+        gloss :=
+          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest containing a staged artifact not declared in expectedFrozenArtifacts."
+            rulesOut := "Smuggling unmanifested files into clean-room staging."
+            allows := "Refusing with hygieneViolation (unmanifestedStagedArtifact ...) or another holding CleanRoomRefusal."
+            freedom := "Fixes reverse 1:1 manifest bijection." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses staged artifact SHA-256 or kind mismatch", .entailment,
+          fun f => ∀ (m : StagedManifest) (x : FrozenArtifactEntry) (a : StagedArtifact),
+            x ∈ m.expectedFrozenArtifacts → a ∈ m.stagedArtifacts → x.path = a.path →
+            (a.kind ≠ x.kind ∨ a.contentSha256 ≠ x.expectedSha256) → f m ≠ .admitted⟩
+        holds := validateCleanRoom_refuses_artifact_integrity_mismatch
+        gloss :=
+          { requires := "Any subject meeting validateCleanRoomRecord refuses any manifest where a staged artifact's kind or SHA-256 disagrees with its frozen manifest entry."
+            rulesOut := "Post-freeze tampering or kind-reclassification during staging."
+            allows := "Refusing with hygieneViolation (artifactIntegrityMismatch ...) or another holding CleanRoomRefusal."
+            freedom := "Fixes exact manifest-to-staged integrity matching." }
         settled := .unsettled }
     , { consequence := ⟨"refuses unitemized compute ledger mismatch", .entailment,
           fun f => ∀ (m : StagedManifest),
