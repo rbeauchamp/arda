@@ -66,6 +66,12 @@
       "module": "ArdaSpecification",
       "imported": "ArdaSpecification.Required",
       "reason": "Top-level ArdaSpecification barrel intentionally re-exports Required for spec-check and downstream importers."
+    },
+    {
+      "rule": "RG3010",
+      "module": "ArdaSpecification",
+      "imported": "ArdaSpecification.Execution",
+      "reason": "Top-level ArdaSpecification barrel intentionally re-exports Execution for spec-check and downstream importers."
     }
   ]
 }
