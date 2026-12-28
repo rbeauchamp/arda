@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
@@ -42,6 +43,15 @@ static lean_obj_res io_err_join(const char *prefix, const char *detail) {
     return io_err_msg(buf);
 }
 
+static lean_obj_res io_err_sqlite(sqlite3 *db, const char *op, int rc, const char *detail) {
+    char buf[384];
+    int erc = db ? sqlite3_extended_errcode(db) : rc;
+    int code = erc != SQLITE_OK ? erc : rc;
+    const char *msg = detail ? detail : (db ? sqlite3_errmsg(db) : sqlite3_errstr(rc));
+    (void)snprintf(buf, sizeof(buf), "%.64s [rc=%d]: %.280s", op ? op : "sqlite", code, msg ? msg : "sqlite error");
+    return io_err_msg(buf);
+}
+
 static int cstr_no_nul(b_lean_obj_arg s, const char **out_ptr, size_t *out_len) {
     size_t sz = lean_string_size(s), len = sz > 0 ? sz - 1 : 0;
     const char *p = lean_string_cstr(s);
@@ -61,9 +71,8 @@ static lean_obj_res prepare_and_bind(sqlite3 *db, b_lean_obj_arg sql_obj, b_lean
     size_t sql_len = 0;
     lean_obj_res err = NULL;
     if (!cstr_no_nul(sql_obj, &sql, &sql_len) || sql_len == 0 || sql_len > 0x7fffffff) return io_err_msg("invalid SQL statement");
-    if (sqlite3_prepare_v2(db, sql, (int)sql_len, out_stmt, &tail) != SQLITE_OK || !*out_stmt) {
-        return io_err_join("sqlite3_prepare_v2", sqlite3_errmsg(db));
-    }
+    int prc = sqlite3_prepare_v2(db, sql, (int)sql_len, out_stmt, &tail);
+    if (prc != SQLITE_OK || !*out_stmt) return io_err_sqlite(db, "sqlite3_prepare_v2", prc, NULL);
     while (tail && tail < sql + sql_len) {
         char c = *tail++;
         if (c != ' ' && c != '\t' && c != '\n' && c != '\r') { err = io_err_msg("multi-statement SQL refused"); goto fail; }
@@ -83,7 +92,7 @@ static lean_obj_res prepare_and_bind(sqlite3 *db, b_lean_obj_arg sql_obj, b_lean
             if (slen > 0x7fffffff) { err = io_err_msg("SQL text parameter too large"); goto fail; }
             rc = sqlite3_bind_text(*out_stmt, idx, lean_string_cstr(s), (int)slen, SQLITE_TRANSIENT);
         } else { err = io_err_msg("unknown SQL parameter tag"); goto fail; }
-        if (rc != SQLITE_OK) { err = io_err_join("sqlite3_bind", sqlite3_errmsg(db)); goto fail; }
+        if (rc != SQLITE_OK) { err = io_err_sqlite(db, "sqlite3_bind", rc, NULL); goto fail; }
     }
     return NULL;
 fail:
@@ -143,7 +152,7 @@ LEAN_EXPORT lean_obj_res arda_ffi_sqlite_open(b_lean_obj_arg path_obj, uint8_t m
     sqlite3 *db = NULL;
     int rc = sqlite3_open_v2(path, &db, flags, NULL);
     if (rc != SQLITE_OK || !db) {
-        lean_obj_res err = io_err_join("sqlite3_open_v2", db ? sqlite3_errmsg(db) : sqlite3_errstr(rc));
+        lean_obj_res err = io_err_sqlite(db, "sqlite3_open_v2", rc, NULL);
         if (db) sqlite3_close_v2(db);
         return err;
     }
@@ -160,7 +169,7 @@ LEAN_EXPORT lean_obj_res arda_ffi_sqlite_close(b_lean_obj_arg h_obj) {
     if (h && h->db) {
         int rc = sqlite3_close_v2(h->db);
         h->db = NULL;
-        if (rc != SQLITE_OK) return io_err_join("sqlite3_close_v2", sqlite3_errstr(rc));
+        if (rc != SQLITE_OK) return io_err_sqlite(NULL, "sqlite3_close_v2", rc, NULL);
     }
     return lean_io_result_mk_ok(lean_box(0));
 }
@@ -174,7 +183,7 @@ LEAN_EXPORT lean_obj_res arda_ffi_sqlite_exec(b_lean_obj_arg h_obj, b_lean_obj_a
     char *errmsg = NULL;
     int rc = sqlite3_exec(db, sql, NULL, NULL, &errmsg);
     if (rc != SQLITE_OK) {
-        lean_obj_res err = io_err_join("sqlite3_exec", errmsg ? errmsg : sqlite3_errmsg(db));
+        lean_obj_res err = io_err_sqlite(db, "sqlite3_exec", rc, errmsg);
         if (errmsg) sqlite3_free(errmsg);
         return err;
     }
@@ -188,8 +197,9 @@ LEAN_EXPORT lean_obj_res arda_ffi_sqlite_exec_params(b_lean_obj_arg h_obj, b_lea
     sqlite3_stmt *stmt = NULL;
     lean_obj_res prep_err = prepare_and_bind(db, sql_obj, params_obj, &stmt);
     if (prep_err) return prep_err;
-    if (sqlite3_step(stmt) != SQLITE_DONE) {
-        lean_obj_res err = io_err_join("sqlite3_step", sqlite3_errmsg(db));
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_DONE) {
+        lean_obj_res err = io_err_sqlite(db, "sqlite3_step", rc, NULL);
         sqlite3_finalize(stmt);
         return err;
     }
@@ -227,7 +237,7 @@ LEAN_EXPORT lean_obj_res arda_ffi_sqlite_query_params(b_lean_obj_arg h_obj, b_le
     }
     if (rc != SQLITE_DONE) {
         lean_dec(rows);
-        lean_obj_res err = io_err_join("sqlite3_step", sqlite3_errmsg(db));
+        lean_obj_res err = io_err_sqlite(db, "sqlite3_step", rc, NULL);
         sqlite3_finalize(stmt);
         return err;
     }

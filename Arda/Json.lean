@@ -202,23 +202,6 @@ def parse (input : String) : Except String Value := do
   if (skipWs rest).isEmpty then .ok v
   else .error "trailing content after JSON value"
 
-def quoteJson (s : String) : String := Id.run do
-  let mut out := "\""
-  for c in s.toList do
-    if c == '"' then out := out ++ "\\\""
-    else if c == '\\' then out := out ++ "\\\\"
-    else if c == '\n' then out := out ++ "\\n"
-    else if c == '\r' then out := out ++ "\\r"
-    else if c == '\t' then out := out ++ "\\t"
-    else if c.toNat < 32 then
-      let n := c.toNat
-      let hi := n / 16
-      let lo := n % 16
-      let hex (d : Nat) : Char := if d < 10 then Char.ofNat (48 + d) else Char.ofNat (87 + d)
-      out := out ++ "\\u00" ++ String.ofList [hex hi, hex lo]
-    else out := out.push c
-  return out ++ "\""
-
 def parseCanonicalUInt64 (raw : String) : Except String UInt64 := do
   let cs := raw.toList
   if cs.isEmpty || !cs.all isDigitChar then

@@ -32,14 +32,14 @@ inductive SqlParam where
 @[extern "arda_ffi_sqlite_query_params"] opaque sqliteQueryParams (db : @& DbHandle) (sql : @& String) (params : @& Array SqlParam) : IO (Array (Array (Option String)))
 
 def schemaPragmas : String :=
-  "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+  "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;"
 
 def readPragmas : String :=
-  "PRAGMA query_only=ON; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+  "PRAGMA busy_timeout=5000; PRAGMA query_only=ON; PRAGMA foreign_keys=ON;"
 
 def schemaDdl : String :=
   "CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY CHECK(length(trim(run_id)) > 0), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0), round_num INTEGER NOT NULL CHECK(round_num >= 0 AND round_num <= 3), duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0), evidence_ref TEXT NOT NULL CHECK(length(trim(evidence_ref)) > 0)) STRICT; " ++
-  "CREATE TABLE IF NOT EXISTS seeds (seed TEXT PRIMARY KEY CHECK(length(seed) >= 1 AND length(seed) <= 20 AND seed NOT GLOB '*[^0-9]*' AND (seed = '0' OR substr(seed, 1, 1) != '0') AND (length(seed) < 20 OR seed <= '18446744073709551615')), namespace TEXT NOT NULL CHECK(namespace IN ('exploratory','blind_holdout','sealed_target')), origin TEXT NOT NULL CHECK(length(trim(origin)) > 0), retired INTEGER NOT NULL CHECK(retired IN (0,1)), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0)) STRICT; " ++
+  "CREATE TABLE IF NOT EXISTS seeds (seed TEXT PRIMARY KEY CHECK(length(seed) >= 1 AND length(seed) <= 20 AND seed NOT GLOB '*[^0-9]*' AND (seed = '0' OR substr(seed, 1, 1) != '0') AND (length(seed) < 20 OR seed <= '18446744073709551615')), namespace TEXT NOT NULL CHECK(namespace IN ('exploratory','blind_holdout','sealed_target')), origin TEXT NOT NULL CHECK(length(trim(origin)) > 0), retired INTEGER NOT NULL CHECK(retired IN (0,1)), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0), CHECK(retired = 0 OR namespace = 'blind_holdout')) STRICT; " ++
   "CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY CHECK(length(trim(source_id)) > 0), revision_pin TEXT NOT NULL CHECK(length(trim(revision_pin)) > 0), state TEXT NOT NULL CHECK(state IN ('unread','abstract_only','read_verified')), provenance_sha256 TEXT, inspected_span TEXT, predates_claim INTEGER NOT NULL CHECK(predates_claim IN (0,1)), CHECK((state = 'read_verified' AND provenance_sha256 IS NOT NULL AND length(provenance_sha256) = 64 AND provenance_sha256 NOT GLOB '*[^0-9a-f]*' AND inspected_span IS NOT NULL AND length(trim(inspected_span)) > 0) OR (state != 'read_verified' AND provenance_sha256 IS NULL AND inspected_span IS NULL))) STRICT;"
 
 def ignoring (act : IO Unit) : IO Unit :=
@@ -73,39 +73,72 @@ def withWriteTx {α : Type} (dbPath : String) (action : DbHandle → IO (Bool ×
     finally ignoring (sqliteClose db)
   finally ignoring (flockRelease lock)
 
-def tryOpenRwReadOnly (dbPath : String) : IO (Option DbHandle) := do
-  let db? ← try pure (some (← sqliteOpen dbPath 1)) catch _ => pure none
-  match db? with
-  | none => return none
-  | some db =>
-    try
-      sqliteExec db readPragmas
-      let _ ← sqliteQueryParams db "SELECT 1 FROM sqlite_master LIMIT 1;" #[]
-      return some db
-    catch _ =>
-      ignoring (sqliteClose db)
-      return none
+def parseSqliteErr (err : IO.Error) : Option (String × Nat) :=
+  match err with
+  | .userError msg =>
+    match msg.splitOn " [rc=" with
+    | op :: rest :: _ =>
+      match rest.splitOn "]: " with
+      | numStr :: _ => numStr.toNat?.map (op, ·)
+      | _ => none
+    | _ => none
+  | _ => none
+
+def isReadOnlyOpenError (err : IO.Error) : Bool :=
+  match parseSqliteErr err with
+  | some (op, rc) =>
+    let isRoRc := rc == 3 || rc == 8 || rc == 520 || rc == 1288 || rc == 1544
+    let isRoOp := op == "sqlite3_open_v2" || op == "sqlite3_exec" || op == "sqlite3_prepare_v2" || op == "sqlite3_step"
+    let isWalShmCantOpen := rc == 14 && (op == "sqlite3_prepare_v2" || op == "sqlite3_step")
+    (isRoOp && isRoRc) || isWalShmCantOpen
+  | none => false
+
+def tryOpenRwReadOnly (dbPath : String) : IO (Except IO.Error DbHandle) := do
+  let db ← try
+    pure (← sqliteOpen dbPath 1)
+  catch err =>
+    return .error err
+  try
+    sqliteExec db readPragmas
+    let _ ← sqliteQueryParams db "SELECT 1 FROM sqlite_master LIMIT 1;" #[]
+    return .ok db
+  catch err =>
+    ignoring (sqliteClose db)
+    return .error err
+
+def checkNoActiveSidecar (path : System.FilePath) (label : String) : IO Unit := do
+  let meta? ← try
+    pure (some (← path.symlinkMetadata))
+  catch
+    | .noFileOrDirectory .. => pure none
+    | err => throw err
+  if let some m := meta? then
+    if m.type != .file || m.byteSize > 0 then
+      throw <| IO.userError s!"refusing immutable read with non-regular or non-empty {label}: {path}"
 
 def openReadDb (dbPath : String) : IO DbHandle := do
   match ← tryOpenRwReadOnly dbPath with
-  | some db => return db
-  | none =>
-    let walPath := System.FilePath.mk (dbPath ++ "-wal")
-    let walPresent ← try let _ ← walPath.symlinkMetadata; pure true catch _ => pure false
-    if walPresent then
-      let m ← walPath.metadata
-      if m.type != .file || m.byteSize > 0 then
-        throw <| IO.userError s!"refusing immutable read with non-empty WAL: {dbPath}-wal"
-    let absPath ← if dbPath.startsWith "/" then pure dbPath else pure (((← IO.currentDir) / dbPath).toString)
-    let cleanAbs := "/" ++ String.ofList (absPath.toList.dropWhile (· == '/'))
+  | .ok db => return db
+  | .error err =>
+    unless isReadOnlyOpenError err do throw err
+    let realDb ← IO.FS.realPath dbPath
+    let dbMeta ← realDb.symlinkMetadata
+    if dbMeta.type != .file then
+      throw <| IO.userError s!"database is not a regular file: {realDb}"
+    let realStr := realDb.toString
+    unless realStr.startsWith "/" do
+      throw <| IO.userError s!"resolved database path is not absolute: {realStr}"
+    checkNoActiveSidecar (System.FilePath.mk (realStr ++ "-wal")) "WAL"
+    checkNoActiveSidecar (System.FilePath.mk (realStr ++ "-journal")) "rollback journal"
+    let cleanAbs := "/" ++ String.ofList (realStr.toList.dropWhile (· == '/'))
     let uri := "file://" ++ encodeSqliteUriPath cleanAbs ++ "?immutable=1"
     let db ← sqliteOpen uri 2
     try
       sqliteExec db "PRAGMA query_only=ON; PRAGMA foreign_keys=ON;"
       return db
-    catch err =>
+    catch immErr =>
       ignoring (sqliteClose db)
-      throw err
+      throw immErr
 
 def withReadDb {α : Type} (dbPath : String) (action : DbHandle → IO α) : IO α := do
   unless ← (System.FilePath.mk dbPath).pathExists do throw <| IO.userError s!"database does not exist: {dbPath}"
@@ -123,13 +156,18 @@ def loadSeeds (db : DbHandle) : IO (List SeedEntry × List UInt64) := do
     | [some seedStr, some nsStr, some origin, some retStr] =>
       let seed ← IO.ofExcept (parseCanonicalUInt64 seedStr)
       let ns ← IO.ofExcept (parseNamespaceStr nsStr)
-      if retStr == "1" then retired := retired ++ [seed]
+      if retStr == "1" then
+        if ns != .blindHoldout then
+          throw <| IO.userError s!"corrupt seeds row: non-holdout seed '{seedStr}' marked retired in namespace '{nsStr}'"
+        retired := retired ++ [seed]
       else if retStr == "0" then active := active ++ [{ seed, seedNamespace := ns, origin }]
       else throw <| IO.userError s!"invalid retired flag '{retStr}'"
     | _ => throw <| IO.userError "corrupt seeds row"
   return (active, retired)
 
-def insertSeed (db : DbHandle) (entry : SeedEntry) (retired : Bool) (campaignId : String) : IO Unit :=
+def insertSeed (db : DbHandle) (entry : SeedEntry) (retired : Bool) (campaignId : String) : IO Unit := do
+  if retired && entry.seedNamespace != .blindHoldout then
+    throw <| IO.userError s!"cannot retire non-holdout seed in namespace '{formatNamespace entry.seedNamespace}'"
   sqliteExecParams db "INSERT INTO seeds (seed, namespace, origin, retired, campaign_id) VALUES (?, ?, ?, ?, ?);"
     #[.text (toString entry.seed), .text (formatNamespace entry.seedNamespace), .text entry.origin, .int (if retired then 1 else 0), .text campaignId]
 

@@ -99,7 +99,4 @@ def sha256Hex (msg : ByteArray) : String := Id.run do
     out := out ++ wordToHex state[i]!
   return out
 
-def sha256String (s : String) : String :=
-  sha256Hex s.toUTF8
-
 end Arda.Sha256

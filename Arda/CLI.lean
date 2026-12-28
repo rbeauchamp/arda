@@ -161,14 +161,19 @@ def runRefereeStage (args : List String) : IO UInt32 := do
     | some a, none => pure a | none, some b => pure b | none, none => pure .refereePacket
   let mut staged : List StagedArtifact := []
   let mut payloads : List (String × ByteArray × String) := []
-  let mut seenCase : List (String × String) := []
+  let mut seenPaths : List (String × String × Bool) := []
   for f in inp.expectedFrozenArtifacts do
     if (f.path.splitOn "/").head?.map String.toLower == some "manifest.sha256" then
       throw <| IO.userError s!"manifest must not collide with reserved MANIFEST.sha256: {f.path}"
-    let low := f.path.toLower
-    if let some (orig, _) := seenCase.find? (fun p => p.2 == low && p.1 != f.path) then
-      throw <| IO.userError s!"case-colliding artifact paths refused: '{orig}' vs '{f.path}'"
-    seenCase := (f.path, low) :: seenCase
+    for (p, isDir) in (pathPrefixes f.path).map (·, true) ++ [(f.path, false)] do
+      let low := p.toLower
+      if let some (orig, _, origIsDir) := seenPaths.find? (·.2.1 == low) then
+        if orig != p then
+          throw <| IO.userError s!"case-colliding artifact paths refused: '{orig}' vs '{p}'"
+        if origIsDir != isDir then
+          throw <| IO.userError s!"file/directory path collision refused: '{p}'"
+      else
+        seenPaths := (p, low, isDir) :: seenPaths
     if Arda.Hygiene.isSafeRelativePath f.path then
       for pre in pathPrefixes f.path do
         if ← pathExistsLstat (srcDir / pre) then
