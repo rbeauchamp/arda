@@ -25,7 +25,7 @@ inductive SqlParam where
 @[extern "arda_ffi_flock_acquire"] opaque flockAcquire (path : @& String) : IO LockHandle
 @[extern "arda_ffi_flock_release"] opaque flockRelease (h : @& LockHandle) : IO Unit
 @[extern "arda_ffi_setpgid"] opaque setPgid (pid pgid : UInt32) : IO Unit
-@[extern "arda_ffi_sqlite_open"] opaque sqliteOpen (path : @& String) : IO DbHandle
+@[extern "arda_ffi_sqlite_open"] opaque sqliteOpen (path : @& String) (readOnly : Bool) : IO DbHandle
 @[extern "arda_ffi_sqlite_close"] opaque sqliteClose (db : @& DbHandle) : IO Unit
 @[extern "arda_ffi_sqlite_exec"] opaque sqliteExec (db : @& DbHandle) (sql : @& String) : IO Unit
 @[extern "arda_ffi_sqlite_exec_params"] opaque sqliteExecParams (db : @& DbHandle) (sql : @& String) (params : @& Array SqlParam) : IO Unit
@@ -33,6 +33,9 @@ inductive SqlParam where
 
 def schemaPragmas : String :=
   "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+
+def readPragmas : String :=
+  "PRAGMA query_only=ON; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
 
 def schemaDdl : String :=
   "CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY CHECK(length(trim(run_id)) > 0), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0), round_num INTEGER NOT NULL CHECK(round_num >= 0 AND round_num <= 3), duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0), evidence_ref TEXT NOT NULL CHECK(length(trim(evidence_ref)) > 0)) STRICT; " ++
@@ -45,7 +48,7 @@ def ignoring (act : IO Unit) : IO Unit :=
 def withWriteTx {α : Type} (dbPath : String) (action : DbHandle → IO (Bool × α)) : IO α := do
   let lock ← flockAcquire (dbPath ++ ".lock")
   try
-    let db ← sqliteOpen dbPath
+    let db ← sqliteOpen dbPath false
     try
       sqliteExec db schemaPragmas
       sqliteExec db schemaDdl
@@ -63,10 +66,9 @@ def withWriteTx {α : Type} (dbPath : String) (action : DbHandle → IO (Bool ×
 
 def withReadDb {α : Type} (dbPath : String) (action : DbHandle → IO α) : IO α := do
   unless ← (System.FilePath.mk dbPath).pathExists do throw <| IO.userError s!"database does not exist: {dbPath}"
-  let db ← sqliteOpen dbPath
+  let db ← sqliteOpen dbPath true
   try
-    sqliteExec db schemaPragmas
-    sqliteExec db schemaDdl
+    sqliteExec db readPragmas
     action db
   finally ignoring (sqliteClose db)
 

@@ -77,7 +77,14 @@ def runSeedsAllocate (args : List String) : IO UInt32 := do
     let (active, retired) ← loadSeeds conn
     let proposed ← IO.ofExcept (proposeDisjointSeeds (active.map (·.seed) ++ retired) start count)
     let entries := proposed.map fun s => { seed := s, seedNamespace := ns, origin : SeedEntry }
-    let v := Arda.Seed.validateSeeds { entries := active ++ entries, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired }
+    let vPre := Arda.Seed.validateSeeds { entries := active ++ entries, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired }
+    let v :=
+      match vPre with
+      | .refused _ _ => vPre
+      | .admitted =>
+        if retireHoldout then
+          Arda.Seed.validateSeeds { entries := active, retiredHoldoutSeeds := retired ++ proposed, previousRetiredHoldoutSeeds := retired }
+        else vPre
     match v with
     | .admitted =>
       for e in entries do insertSeed conn e retireHoldout campaign
@@ -154,8 +161,14 @@ def runRefereeStage (args : List String) : IO UInt32 := do
     | some a, none => pure a | none, some b => pure b | none, none => pure .refereePacket
   let mut staged : List StagedArtifact := []
   let mut payloads : List (String × ByteArray × String) := []
+  let mut seenCase : List (String × String) := []
   for f in inp.expectedFrozenArtifacts do
-    if f.path == "MANIFEST.sha256" then throw <| IO.userError "manifest must not collide with reserved MANIFEST.sha256"
+    if (f.path.splitOn "/").head?.map String.toLower == some "manifest.sha256" then
+      throw <| IO.userError s!"manifest must not collide with reserved MANIFEST.sha256: {f.path}"
+    let low := f.path.toLower
+    if let some (orig, _) := seenCase.find? (fun p => p.2 == low && p.1 != f.path) then
+      throw <| IO.userError s!"case-colliding artifact paths refused: '{orig}' vs '{f.path}'"
+    seenCase := (f.path, low) :: seenCase
     if Arda.Hygiene.isSafeRelativePath f.path then
       for pre in pathPrefixes f.path do
         if ← pathExistsLstat (srcDir / pre) then
@@ -194,7 +207,7 @@ def runRefereeStage (args : List String) : IO UInt32 := do
 def runRefereeUnseal (args : List String) : IO UInt32 := do
   let (kv, _, pos) ← IO.ofExcept (parseFlagMap [] ["--verdicts-dir", "--min-referees"] args)
   unless pos.isEmpty do throw <| IO.userError s!"unexpected positional arguments: {pos}"
-  let dir := System.FilePath.mk (← IO.ofExcept (reqFlag kv "--verdicts-dir"))
+  let dir := System.FilePath.mk (stripTrailingSlashes (← IO.ofExcept (reqFlag kv "--verdicts-dir")))
   let minRefs ← IO.ofExcept (reqFlag kv "--min-referees" >>= parsePosNat "--min-referees")
   if (← dir.symlinkMetadata).type != .dir then throw <| IO.userError s!"--verdicts-dir is not a real directory: {dir}"
   let mut items : Array (String × String × String) := #[]

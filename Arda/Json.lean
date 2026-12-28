@@ -36,51 +36,51 @@ def hexVal (c : Char) : Option Nat :=
   else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
   else none
 
-def parseHex4 : List Char → Except String (Nat × List Char)
-  | a :: b :: c :: d :: rest =>
-    match hexVal a, hexVal b, hexVal c, hexVal d with
-    | some ha, some hb, some hc, some hd =>
-      .ok (ha * 4096 + hb * 256 + hc * 16 + hd, rest)
-    | _, _, _, _ => .error "invalid \\uXXXX hex escape"
-  | _ => .error "truncated \\uXXXX escape"
+def hex4Val (a b c d : Char) : Option Nat :=
+  match hexVal a, hexVal b, hexVal c, hexVal d with
+  | some ha, some hb, some hc, some hd => some (ha * 4096 + hb * 256 + hc * 16 + hd)
+  | _, _, _, _ => none
 
-def parseStrChars (fuel : Nat) (acc : List Char) (cs : List Char) :
-    Except String (String × List Char) :=
-  match fuel with
-  | 0 => .error "JSON string length limit exceeded"
-  | fuel' + 1 =>
-    match cs with
-    | [] => .error "unterminated JSON string"
-    | '"' :: rest => .ok (String.ofList acc.reverse, rest)
-    | '\\' :: '"' :: rest => parseStrChars fuel' ('"' :: acc) rest
-    | '\\' :: '\\' :: rest => parseStrChars fuel' ('\\' :: acc) rest
-    | '\\' :: '/' :: rest => parseStrChars fuel' ('/' :: acc) rest
-    | '\\' :: 'b' :: rest => parseStrChars fuel' (Char.ofNat 8 :: acc) rest
-    | '\\' :: 'f' :: rest => parseStrChars fuel' (Char.ofNat 12 :: acc) rest
-    | '\\' :: 'n' :: rest => parseStrChars fuel' ('\n' :: acc) rest
-    | '\\' :: 'r' :: rest => parseStrChars fuel' ('\r' :: acc) rest
-    | '\\' :: 't' :: rest => parseStrChars fuel' ('\t' :: acc) rest
-    | '\\' :: 'u' :: rest => do
-      let (u1, rest1) ← parseHex4 rest
-      if 0xD800 ≤ u1 && u1 ≤ 0xDBFF then
-        match rest1 with
-        | '\\' :: 'u' :: rest2 => do
-          let (u2, rest3) ← parseHex4 rest2
+def parseStrChars (acc : List Char) : List Char → Except String (String × List Char)
+  | [] => .error "unterminated JSON string"
+  | '"' :: rest => .ok (String.ofList acc.reverse, rest)
+  | '\\' :: '"' :: rest => parseStrChars ('"' :: acc) rest
+  | '\\' :: '\\' :: rest => parseStrChars ('\\' :: acc) rest
+  | '\\' :: '/' :: rest => parseStrChars ('/' :: acc) rest
+  | '\\' :: 'b' :: rest => parseStrChars (Char.ofNat 8 :: acc) rest
+  | '\\' :: 'f' :: rest => parseStrChars (Char.ofNat 12 :: acc) rest
+  | '\\' :: 'n' :: rest => parseStrChars ('\n' :: acc) rest
+  | '\\' :: 'r' :: rest => parseStrChars ('\r' :: acc) rest
+  | '\\' :: 't' :: rest => parseStrChars ('\t' :: acc) rest
+  | '\\' :: 'u' :: a :: b :: c :: d :: '\\' :: 'u' :: e :: f :: g :: h :: rest =>
+    match hex4Val a b c d with
+    | none => .error "invalid \\uXXXX hex escape"
+    | some u1 =>
+      if u1 == 0 then .error "NUL character (\\u0000) refused in JSON string"
+      else if 0xD800 ≤ u1 && u1 ≤ 0xDBFF then
+        match hex4Val e f g h with
+        | none => .error "invalid \\uXXXX hex escape"
+        | some u2 =>
           if 0xDC00 ≤ u2 && u2 ≤ 0xDFFF then
             let cp := 0x10000 + (u1 - 0xD800) * 1024 + (u2 - 0xDC00)
-            parseStrChars fuel' (Char.ofNat cp :: acc) rest3
-          else
-            .error "invalid UTF-16 low surrogate"
-        | _ => .error "unpaired UTF-16 high surrogate"
-      else if 0xDC00 ≤ u1 && u1 ≤ 0xDFFF then
-        .error "unexpected UTF-16 low surrogate"
-      else
-        parseStrChars fuel' (Char.ofNat u1 :: acc) rest1
-    | '\\' :: c :: _ => .error s!"invalid JSON escape '\\{c}'"
-    | ['\\'] => .error "unterminated JSON escape"
-    | c :: rest =>
-      if c.toNat < 32 then .error "unescaped control character in JSON string"
-      else parseStrChars fuel' (c :: acc) rest
+            parseStrChars (Char.ofNat cp :: acc) rest
+          else .error "invalid UTF-16 low surrogate"
+      else if 0xDC00 ≤ u1 && u1 ≤ 0xDFFF then .error "unexpected UTF-16 low surrogate"
+      else parseStrChars (Char.ofNat u1 :: acc) ('\\' :: 'u' :: e :: f :: g :: h :: rest)
+  | '\\' :: 'u' :: a :: b :: c :: d :: rest =>
+    match hex4Val a b c d with
+    | none => .error "invalid \\uXXXX hex escape"
+    | some u1 =>
+      if u1 == 0 then .error "NUL character (\\u0000) refused in JSON string"
+      else if 0xD800 ≤ u1 && u1 ≤ 0xDBFF then .error "unpaired UTF-16 high surrogate"
+      else if 0xDC00 ≤ u1 && u1 ≤ 0xDFFF then .error "unexpected UTF-16 low surrogate"
+      else parseStrChars (Char.ofNat u1 :: acc) rest
+  | '\\' :: 'u' :: _ => .error "truncated \\uXXXX escape"
+  | '\\' :: c :: _ => .error s!"invalid JSON escape '\\{c}'"
+  | ['\\'] => .error "unterminated JSON escape"
+  | c :: rest =>
+    if c.toNat < 32 then .error "unescaped control character in JSON string"
+    else parseStrChars (c :: acc) rest
 
 def isDigitChar (c : Char) : Bool :=
   '0' ≤ c && c ≤ '9'
@@ -127,62 +127,68 @@ def skipWs : List Char → List Char
 
 mutual
 
-def parseValue (fuel : Nat) (cs : List Char) : Except String (Value × List Char) :=
+def parseValue (depth fuel : Nat) (cs : List Char) : Except String (Value × List Char) :=
   match fuel with
-  | 0 => .error "JSON nesting depth exceeded"
+  | 0 => .error "JSON token budget exceeded"
   | fuel' + 1 =>
     match skipWs cs with
     | 'n' :: 'u' :: 'l' :: 'l' :: rest => .ok (.null, rest)
     | 't' :: 'r' :: 'u' :: 'e' :: rest => .ok (.bool true, rest)
     | 'f' :: 'a' :: 'l' :: 's' :: 'e' :: rest => .ok (.bool false, rest)
     | '"' :: rest => do
-      let (s, rest') ← parseStrChars (rest.length + 1) [] rest
+      let (s, rest') ← parseStrChars [] rest
       return (.str s, rest')
-    | '[' :: rest => parseArray fuel' (skipWs rest) []
-    | '{' :: rest => parseObject fuel' (skipWs rest) []
+    | '[' :: rest =>
+      match depth with
+      | 0 => .error "JSON nesting depth exceeded"
+      | depth' + 1 => parseArray depth' fuel' (skipWs rest) []
+    | '{' :: rest =>
+      match depth with
+      | 0 => .error "JSON nesting depth exceeded"
+      | depth' + 1 => parseObject depth' fuel' (skipWs rest) []
     | c :: rest =>
       if c == '-' || isDigitChar c then parseNumber (c :: rest)
       else .error s!"unexpected JSON character '{c}'"
     | [] => .error "unexpected end of JSON input"
 
-def parseArray (fuel : Nat) (cs : List Char) (acc : List Value) : Except String (Value × List Char) :=
+def parseArray (depth fuel : Nat) (cs : List Char) (acc : List Value) : Except String (Value × List Char) :=
   match fuel with
-  | 0 => .error "JSON array size/depth exceeded"
+  | 0 => .error "JSON array size exceeded"
   | fuel' + 1 =>
     match cs with
     | ']' :: rest => if acc.isEmpty then .ok (.arr [], rest) else .error "trailing comma in JSON array"
     | _ => do
-      let (v, rest1) ← parseValue fuel' cs
+      let (v, rest1) ← parseValue depth fuel' cs
       match skipWs rest1 with
       | ',' :: rest2 =>
         let r2 := skipWs rest2
         match r2 with
         | ']' :: _ => .error "trailing comma in JSON array"
-        | _ => parseArray fuel' r2 (v :: acc)
+        | _ => parseArray depth fuel' r2 (v :: acc)
       | ']' :: rest2 => .ok (.arr (v :: acc).reverse, rest2)
       | _ => .error "expected ',' or ']' in JSON array"
 
-def parseObject (fuel : Nat) (cs : List Char) (acc : List (String × Value)) :
+def parseObject (depth fuel : Nat) (cs : List Char) (acc : List (String × Value)) :
     Except String (Value × List Char) :=
   match fuel with
-  | 0 => .error "JSON object size/depth exceeded"
+  | 0 => .error "JSON object size exceeded"
   | fuel' + 1 =>
     match cs with
     | '}' :: rest => if acc.isEmpty then .ok (.obj [], rest) else .error "trailing comma in JSON object"
     | '"' :: rest => do
-      let (k, rest1) ← parseStrChars (rest.length + 1) [] rest
+      let (k, rest1) ← parseStrChars [] rest
       if acc.any (fun p => p.1 == k) then
         .error s!"duplicate JSON key '{k}'"
       else
         match skipWs rest1 with
         | ':' :: rest2 => do
-          let (v, rest3) ← parseValue fuel' rest2
+          let (v, rest3) ← parseValue depth fuel' rest2
           match skipWs rest3 with
           | ',' :: rest4 =>
             let r4 := skipWs rest4
             match r4 with
             | '}' :: _ => .error "trailing comma in JSON object"
-            | _ => parseObject fuel' r4 ((k, v) :: acc)
+            | _ => parseObject depth fuel' r4 ((k, v) :: acc)
           | '}' :: rest4 => .ok (.obj ((k, v) :: acc).reverse, rest4)
           | _ => .error "expected ',' or '}' in JSON object"
         | _ => .error s!"expected ':' after JSON key '{k}'"
@@ -192,8 +198,7 @@ end
 
 def parse (input : String) : Except String Value := do
   let cs := input.toList
-  let fuel := cs.length + 64
-  let (v, rest) ← parseValue fuel cs
+  let (v, rest) ← parseValue 64 (cs.length + 1) cs
   if (skipWs rest).isEmpty then .ok v
   else .error "trailing content after JSON value"
 
@@ -320,27 +325,49 @@ def stripTrailingDotGitCI (s : String) : String :=
 def stripSingleTrailingSlash (s : String) : String :=
   if s.endsWith "/" then String.ofList (s.toList.take (s.toList.length - 1)) else s
 
+def isHostNameChar (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || ('0' ≤ c && c ≤ '9') || c == '.' || c == '-'
+
+def isValidHostName (s : String) : Bool :=
+  let cs := s.toList
+  !cs.isEmpty &&
+  cs.all isHostNameChar &&
+  cs.head? != some '.' && cs.head? != some '-' &&
+  cs.reverse.head? != some '.' && cs.reverse.head? != some '-'
+
+def isValidHostPort (s : String) : Bool :=
+  match s.splitOn ":" with
+  | [host] => isValidHostName host
+  | [host, port] => isValidHostName host && !port.isEmpty && port.toList.all isDigitChar
+  | _ => false
+
+def isValidSshAuthority (s : String) : Bool :=
+  match s.splitOn "@" with
+  | [hp] => isValidHostPort hp
+  | [user, hp] =>
+    !user.isEmpty && user.toList.all Arda.Campaign.isTargetSlugChar && isValidHostPort hp
+  | _ => false
+
 def normalizeExternalTarget (raw : String) : String :=
   let t := raw.trimAscii.copy
   let fromUrl? : Option String :=
     if t.startsWith "https://" then
-      let rest := (t.drop 8).copy
-      match rest.splitOn "/" with
-      | _ :: segs => if segs.isEmpty then none else some ("/".intercalate segs)
+      match ((t.drop 8).copy).splitOn "/" with
+      | host :: segs => if isValidHostPort host && !segs.isEmpty then some ("/".intercalate segs) else none
       | [] => none
     else if t.startsWith "http://" then
-      let rest := (t.drop 7).copy
-      match rest.splitOn "/" with
-      | _ :: segs => if segs.isEmpty then none else some ("/".intercalate segs)
+      match ((t.drop 7).copy).splitOn "/" with
+      | host :: segs => if isValidHostPort host && !segs.isEmpty then some ("/".intercalate segs) else none
       | [] => none
     else if t.startsWith "ssh://" then
-      let rest := (t.drop 6).copy
-      match rest.splitOn "/" with
-      | _ :: segs => if segs.isEmpty then none else some ("/".intercalate segs)
+      match ((t.drop 6).copy).splitOn "/" with
+      | auth :: segs => if isValidSshAuthority auth && !segs.isEmpty then some ("/".intercalate segs) else none
       | [] => none
     else if t.startsWith "git@" then
       match t.splitOn ":" with
-      | [_, path] => some path
+      | [lhs, path] =>
+        let host := (lhs.drop 4).copy
+        if isValidHostName host && !path.isEmpty then some path else none
       | _ => none
     else none
   match fromUrl? with
@@ -362,6 +389,15 @@ def decodeSeedLedger (v : Value) : Except String SeedLedger := do
   let prevRetired ← optField kvs "previous_retired_holdout_seeds" (parseListVal parseUInt64Val) []
   return { entries, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := prevRetired }
 
+def splitAsciiWs (s : String) : List String :=
+  let rec go (cur : List Char) (acc : List String) : List Char → List String
+    | [] => (if cur.isEmpty then acc else String.ofList cur.reverse :: acc).reverse
+    | c :: rest =>
+      if isJsonWs c then
+        go [] (if cur.isEmpty then acc else String.ofList cur.reverse :: acc) rest
+      else go (c :: cur) acc rest
+  go [] [] s.toList
+
 def parseSeedInput (content : String) : Except String (List UInt64) := do
   let t := content.trimAscii.copy
   if t.isEmpty then return []
@@ -373,11 +409,7 @@ def parseSeedInput (content : String) : Except String (List UInt64) := do
     let kvs ← asObj ["seeds"] v
     reqField kvs "seeds" (parseListVal parseUInt64Val)
   else
-    let tokens := (t.splitOn "\n").flatMap fun line =>
-      (line.splitOn " ").flatMap fun tok =>
-        let s := tok.trimAscii.copy
-        if s.isEmpty then [] else [s]
-    tokens.mapM parseCanonicalUInt64
+    (splitAsciiWs t).mapM parseCanonicalUInt64
 
 def decodePriorArtRecord (v : Value) : Except String PriorArtRecord := do
   let kvs ← asObj ["source_id", "revision_pin", "state", "provenance_sha256", "inspected_span", "predates_claim"] v
