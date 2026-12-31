@@ -296,6 +296,7 @@ def parseArtifactKindStr : String → Except String ArtifactKind
   | "source_code" => .ok .sourceCode
   | "primary_evidence" => .ok .primaryEvidence
   | "manifest_file" => .ok .manifestFile
+  | "prior_referee_verdict" => .ok .priorRefereeVerdict
   | "raw_holdout_payload" => .ok .rawHoldoutPayload
   | "investigator_scratch" => .ok .investigatorScratch
   | s => .error s!"invalid artifact kind '{s}'"
@@ -596,6 +597,26 @@ def formatSeedError : SeedError → String
   | .retiredHoldoutReuse s => s!"retired_holdout_reuse:{s}"
   | .retiredHoldoutDropped s => s!"retired_holdout_dropped:{s}"
 
+def formatSeedRetireError : SeedRetireError → String
+  | .emptyRetirementRequest => "empty_retirement_request"
+  | .duplicateRetirementRequest s => s!"duplicate_retirement_request:{s}"
+  | .seedNotFound s => s!"seed_not_found:{s}"
+  | .nonHoldoutSeed s ns => s!"non_holdout_seed:{s}:{formatNamespace ns}"
+  | .alreadyRetired s => s!"already_retired:{s}"
+  | .invalidSeedLedger err => s!"invalid_seed_ledger:{formatSeedError err}"
+
+def formatSeedSummary (active : List SeedEntry) (retired : List UInt64) : String :=
+  let exp := (active.filter (·.seedNamespace == .exploratory)).length
+  let hold := (active.filter (·.seedNamespace == .blindHoldout)).length
+  let sealed := (active.filter (·.seedNamespace == .sealedTarget)).length
+  s!"exploratory={exp} blind_holdout={hold} sealed_target={sealed} retired_holdout={retired.length}"
+
+def formatSourceSummary (records : List PriorArtRecord) : String :=
+  let unread := (records.filter (·.state == .unread)).length
+  let abs := (records.filter (·.state == .abstractOnly)).length
+  let rv := (records.filter (·.state == .readVerified)).length
+  s!"unread={unread} abstract_only={abs} read_verified={rv} total={records.length}"
+
 def formatPriorArtError : PriorArtError → String
   | .blankSearchScope => "blank_search_scope"
   | .blankSourceId => "blank_source_id"
@@ -654,6 +675,7 @@ def formatCleanRoomError : CleanRoomError → String
   | .hygieneViolation (.unsafeArtifactPath a) => s!"unsafe_artifact_path:{a}"
   | .hygieneViolation (.forbiddenArtifactKind a k) => s!"forbidden_artifact_kind:{a}:{reprStr k}"
   | .hygieneViolation (.localPathLeak a m) => s!"local_path_leak:{a}:{m}"
+  | .hygieneViolation (.secretLeak a m) => s!"secret_leak:{a}:{m}"
   | .hygieneViolation (.embeddedAntiAnchoring a m) => s!"embedded_anti_anchoring:{a}:{m}"
   | .hygieneViolation (.exclamationFraming a) => s!"exclamation_framing:{a}"
   | .hygieneViolation (.missingFrozenArtifact a) => s!"missing_frozen_artifact:{a}"

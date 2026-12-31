@@ -476,35 +476,148 @@ theorem healthy_allowedArtifactKind_iff (sk : StageKind) (ak : ArtifactKind) :
     Healthy.allowedArtifactKind sk ak ↔ Records.AllowedArtifactKind sk ak := by
   cases sk <;> cases ak <;> exact Iff.rfl
 
-theorem healthy_hasBangFramingAux_eq (prev : Option Char) (cs : List Char) :
-    Healthy.hasBangFramingAux prev cs = Records.hasExclamationFramingAux prev cs := by
-  induction cs generalizing prev with
+theorem healthy_countRunChar_eq (ch : Char) (cs : List Char) :
+    Healthy.countRunChar ch cs = Records.countLeadingChar ch cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.countRunChar, Records.countLeadingChar, ih]
+
+theorem healthy_lineNoBacktick_eq (cs : List Char) :
+    Healthy.lineNoBacktick cs = Records.lineHasNoBacktick cs := by
+  induction cs with
   | nil => rfl
   | cons c rest ih =>
-    by_cases hbang : c = '!'
-    · subst hbang
-      unfold Healthy.hasBangFramingAux Records.hasExclamationFramingAux
-      simp only [ih]
-      rfl
-    · have h1 : Healthy.hasBangFramingAux prev (c :: rest) =
-          Healthy.hasBangFramingAux (some c) rest := by
-        conv => lhs; unfold Healthy.hasBangFramingAux
-        split <;> rename_i heq
-        · cases heq
-        · exfalso; exact hbang (List.cons.inj heq).1
-        · cases heq; rfl
-      have h2 : Records.hasExclamationFramingAux prev (c :: rest) =
-          Records.hasExclamationFramingAux (some c) rest := by
-        conv => lhs; unfold Records.hasExclamationFramingAux
-        split <;> rename_i heq
-        · cases heq
-        · exfalso; exact hbang (List.cons.inj heq).1
-        · cases heq; rfl
-      rw [h1, h2, ih]
+    by_cases h1 : c = '\n'
+    · subst h1; rfl
+    · by_cases h2 : c = '`'
+      · subst h2; rfl
+      · simp [Healthy.lineNoBacktick, Records.lineHasNoBacktick, ih]
+
+theorem healthy_skipToNextLine_eq (cs : List Char) :
+    Healthy.skipToNextLine cs = Records.dropToNextLine cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.skipToNextLine, Records.dropToNextLine, ih]
+
+theorem healthy_blankLineRest_eq (cs : List Char) :
+    Healthy.blankLineRest cs = Records.isBlankLineRest cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.blankLineRest, Records.isBlankLineRest, ih]
+
+theorem healthy_atBlankLine_eq (cs : List Char) :
+    Healthy.atBlankLine cs = Records.startsWithBlankLine cs := by
+  cases cs with
+  | nil => rfl
+  | cons c rest =>
+    by_cases h1 : c = '\n'
+    · subst h1; simp [Healthy.atBlankLine, Records.startsWithBlankLine, healthy_blankLineRest_eq]
+    · by_cases h2 : c = '\r'
+      · subst h2
+        cases rest with
+        | nil => rfl
+        | cons c2 rest2 =>
+          by_cases h3 : c2 = '\n'
+          · subst h3; simp [Healthy.atBlankLine, Records.startsWithBlankLine, healthy_blankLineRest_eq]
+          · simp [Healthy.atBlankLine, Records.startsWithBlankLine, h3]
+      · simp [Healthy.atBlankLine, Records.startsWithBlankLine, h1, h2]
+
+theorem healthy_stripLineIndent_eq (cs : List Char) :
+    Healthy.stripLineIndent cs = Records.skipIndent cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.stripLineIndent, Records.skipIndent, ih]
+
+theorem healthy_closeBackticks_eq (fuel n : Nat) (cs : List Char) :
+    Healthy.closeBackticks fuel n cs = Records.findClosingBackticks fuel n cs := by
+  induction fuel generalizing cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp [Healthy.closeBackticks, Records.findClosingBackticks,
+        healthy_countRunChar_eq, healthy_atBlankLine_eq, ih]
+
+theorem healthy_closeFence_eq (fuel : Nat) (ch : Char) (minLen : Nat) (cs : List Char) :
+    Healthy.closeFence fuel ch minLen cs = Records.findClosingFence fuel ch minLen cs := by
+  induction fuel generalizing cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp only [Healthy.closeFence, Records.findClosingFence,
+        healthy_stripLineIndent_eq, healthy_countRunChar_eq,
+        healthy_blankLineRest_eq, healthy_skipToNextLine_eq]
+      split
+      · cases Records.isBlankLineRest (Records.countLeadingChar ch (Records.skipIndent (c :: rest))).2 with
+        | some _ => rfl
+        | none =>
+          cases Records.dropToNextLine (Records.countLeadingChar ch (Records.skipIndent (c :: rest))).2 with
+          | some nextLine => exact ih nextLine
+          | none => rfl
+      · cases Records.dropToNextLine (c :: rest) with
+        | some nextLine => exact ih nextLine
+        | none => rfl
+
+theorem healthy_hasBangFramingAux_eq (fuel : Nat) (atLineStart : Bool)
+    (prev : Option Char) (cs : List Char) :
+    Healthy.hasBangFramingAux fuel atLineStart prev cs =
+      Records.hasExclamationFramingAux fuel atLineStart prev cs := by
+  induction fuel generalizing atLineStart prev cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp only [Healthy.hasBangFramingAux, Records.hasExclamationFramingAux,
+        healthy_countRunChar_eq, healthy_lineNoBacktick_eq, healthy_skipToNextLine_eq,
+        healthy_closeFence_eq, healthy_closeBackticks_eq]
+      split
+      · exact ih _ _ _
+      · split
+        · exact ih _ _ _
+        · split
+          · split
+            · cases Records.dropToNextLine (Records.countLeadingChar '`' rest).2 with
+              | none => exact ih _ _ _
+              | some body =>
+                dsimp only
+                cases Records.findClosingFence body.length '`'
+                    ((Records.countLeadingChar '`' rest).1 + 1) body with
+                | none => exact ih _ _ _
+                | some afterFence => exact ih _ _ _
+            · cases Records.findClosingBackticks (Records.countLeadingChar '`' rest).2.length
+                  ((Records.countLeadingChar '`' rest).1 + 1) (Records.countLeadingChar '`' rest).2 with
+              | none => exact ih _ _ _
+              | some afterSpan => exact ih _ _ _
+          · split
+            · split
+              · cases Records.dropToNextLine (Records.countLeadingChar '~' rest).2 with
+                | none => exact ih _ _ _
+                | some body =>
+                  dsimp only
+                  cases Records.findClosingFence body.length '~'
+                      ((Records.countLeadingChar '~' rest).1 + 1) body with
+                  | none => exact ih _ _ _
+                  | some afterFence => exact ih _ _ _
+              · exact ih _ _ _
+            · split
+              · rw [ih]
+                cases rest with
+                | nil => rfl
+                | cons d _ =>
+                  by_cases h1 : d = '='
+                  · subst h1; rfl
+                  · by_cases h2 : d = '['
+                    · subst h2; rfl
+                    · simp [h1, h2]
+              · exact ih _ _ _
 
 theorem healthy_hasBangFraming_eq (s : String) :
     Healthy.hasBangFraming s = Records.HasExclamationFraming s :=
-  healthy_hasBangFramingAux_eq none s.toList
+  healthy_hasBangFramingAux_eq s.toList.length true none s.toList
 
 theorem healthy_supportingStatusFor_iff (o : OutcomeKind) (s : EpistemicStatus) :
     Healthy.supportingStatusFor o s ↔ Records.QualifyingStatusFor o s := by
@@ -625,7 +738,10 @@ theorem seedRefusal_classified (ledger : SeedLedger) (err : SeedError)
     (h : SeedRefusal ledger err) : ¬ HealthySeedLedger ledger := by
   intro ⟨hne, horig, hnodup, hret, hmono⟩
   cases h with
-  | emptySeedLedger he => exact hne he
+  | emptySeedLedger he hr =>
+    rcases hne with h1 | h2
+    · exact h1 he
+    · exact h2 hr
   | blankSeedOrigin hmem hnb => exact hnb (horig _ hmem)
   | @duplicateSeed i j hi hj hneIdx hseed _ =>
     have hi' : i < (ledger.entries.map (·.seed)).length := by simp [hi]
@@ -644,13 +760,15 @@ theorem validSeedLedger_and_refusal_disjoint {ledger : SeedLedger} {err : SeedEr
 
 theorem validSeedLedger_total (ledger : SeedLedger) :
     ValidSeedLedger ledger ∨ ∃ err, SeedRefusal ledger err := by
-  by_cases hne : ledger.entries = []
-  · exact .inr ⟨.emptySeedLedger, .emptySeedLedger hne⟩
+  by_cases hne : ledger.entries = [] ∧ ledger.retiredHoldoutSeeds = []
+  · exact .inr ⟨.emptySeedLedger, .emptySeedLedger hne.1 hne.2⟩
+  have hnonempty : ledger.entries ≠ [] ∨ ledger.retiredHoldoutSeeds ≠ [] :=
+    Classical.not_and_iff_not_or_not.mp hne
   by_cases horig : ∀ e ∈ ledger.entries, HasNonWhitespace e.origin
   · by_cases hnodup : (ledger.entries.map (·.seed)).Nodup
     · by_cases hret : ∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds
       · by_cases hmono : ∀ s ∈ ledger.previousRetiredHoldoutSeeds, s ∈ ledger.retiredHoldoutSeeds
-        · exact .inl ⟨hne, horig, hnodup, hret, hmono⟩
+        · exact .inl ⟨hnonempty, horig, hnodup, hret, hmono⟩
         · obtain ⟨s, hs⟩ := Classical.not_forall.mp hmono
           obtain ⟨hprev, hnot⟩ := Classical.not_imp.mp hs
           exact .inr ⟨.retiredHoldoutDropped s, .retiredHoldoutDropped hprev hnot⟩
@@ -697,7 +815,7 @@ def sampleBadSeedsTwoDefects : SeedLedger where
   previousRetiredHoldoutSeeds := [999]
 
 theorem sampleValidSeeds_valid : ValidSeedLedger sampleValidSeeds := by
-  refine ⟨by decide, ?_, by decide, ?_, fun _ hs => hs⟩
+  refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ hs => hs⟩
   · intro e he
     simp only [sampleValidSeeds, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl
@@ -979,6 +1097,22 @@ theorem validateSeeds_refuses_retired_holdout_dropped :
   exact validSeedLedger_and_refusal_disjoint
     ((hf.2 _ List.mem_cons_self ledger).mp hok)
     (.retiredHoldoutDropped hprev hnot)
+
+theorem validateSeeds_admits_retired_only_ledger :
+    ∀ f : ValidateSeedsFn, validateSeedsRecord.Meets f →
+      ∀ retired prev, retired ≠ [] → (∀ s ∈ prev, s ∈ retired) →
+        f { entries := [], retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := prev } = .admitted := by
+  intro f hf retired prev hne hsub
+  exact (hf.2 _ List.mem_cons_self _).mpr
+    ⟨.inr hne, (fun _ h => nomatch h), List.nodup_nil, (fun _ h => nomatch h), hsub⟩
+
+theorem validateSeeds_refuses_completely_empty_ledger :
+    ∀ f : ValidateSeedsFn, validateSeedsRecord.Meets f →
+      ∀ prev, f { entries := [], retiredHoldoutSeeds := [], previousRetiredHoldoutSeeds := prev } ≠ .admitted := by
+  intro f hf prev hok
+  exact validSeedLedger_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self _).mp hok)
+    (.emptySeedLedger rfl rfl)
 
 end SeedsAdequacy
 
@@ -2460,6 +2594,7 @@ theorem validCleanRoomManifest_iff_healthy (m : StagedManifest) :
     healthy_sha256Digest_iff, healthy_safeRelativePath_iff, healthy_allowedArtifactKind_iff,
     healthy_hasBangFraming_eq, healthy_containsTokenCI_iff, healthy_sumDurationsMs_eq,
     Healthy.forbiddenLocalPathTokens, Records.localPathMarkers,
+    Healthy.forbiddenSecretTokens, Records.secretLeakMarkers,
     Healthy.forbiddenAnchoringTokens, Records.antiAnchoringMarkers]
 
 theorem cleanRoomRefusal_classified (m : StagedManifest) (err : CleanRoomError)
@@ -2485,13 +2620,14 @@ theorem cleanRoomRefusal_classified (m : StagedManifest) (err : CleanRoomError)
     · exact h1 hk
     · exact h2 hs
   | localPathLeak hmem hmk hhit => exact (hstg _ hmem).2.2.2.2.1 _ hmk hhit
+  | secretLeak hmem hmk hhit => exact (hstg _ hmem).2.2.2.2.2.1 _ hmk hhit
   | exclamationFraming hmem hk hbang =>
-    have hno := ((hstg _ hmem).2.2.2.2.2.1 hk).1
+    have hno := ((hstg _ hmem).2.2.2.2.2.2.1 hk).1
     rw [hbang] at hno; cases hno
   | embeddedAntiAnchoring hmem hk hmk hhit =>
     rcases hk with hnar | hpe
-    · exact ((hstg _ hmem).2.2.2.2.2.1 hnar).2 _ hmk hhit
-    · exact (hstg _ hmem).2.2.2.2.2.2 hpe _ hmk hhit
+    · exact ((hstg _ hmem).2.2.2.2.2.2.1 hnar).2 _ hmk hhit
+    · exact (hstg _ hmem).2.2.2.2.2.2.2 hpe _ hmk hhit
   | zeroBudgetCap hz => omega
   | blankComputeField hmem hnb =>
     obtain ⟨h1, h2⟩ := hrnb _ hmem
@@ -2519,6 +2655,7 @@ theorem validCleanRoomManifest_total (m : StagedManifest) :
             SafeRelativePath a.path ∧ IsSha256Hex a.contentSha256 ∧
             AllowedArtifactKind m.stageKind a.kind ∧ a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
             (∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk a.content) ∧
+            (∀ mk ∈ secretLeakMarkers, ¬ ContainsMarker mk a.content) ∧
             (a.kind = .narrativeDoc →
               HasExclamationFraming a.content = false ∧
               ∀ mk ∈ antiAnchoringMarkers, ¬ ContainsMarker mk a.content) ∧
@@ -2561,20 +2698,24 @@ theorem validCleanRoomManifest_total (m : StagedManifest) :
                   · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hloc
                     obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
                     exact .inr ⟨_, .localPathLeak hmem hmkMem (Classical.not_not.mp hhit)⟩
-                  · rcases Classical.not_and_iff_not_or_not.mp h6 with hnar | hpe
-                    · obtain ⟨hk, hnb⟩ := Classical.not_imp.mp hnar
-                      rcases Classical.not_and_iff_not_or_not.mp hnb with hbang | hanch
-                      · exact .inr ⟨_, .exclamationFraming hmem hk (by
-                          cases hb : HasExclamationFraming a.content
-                          · exact absurd hb hbang
-                          · rfl)⟩
-                      · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
-                        obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
-                        exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inl hk) hmkMem (Classical.not_not.mp hhit)⟩
-                    · obtain ⟨hk, hanch⟩ := Classical.not_imp.mp hpe
-                      obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
+                  · rcases Classical.not_and_iff_not_or_not.mp h6 with hsec | h7
+                    · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hsec
                       obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
-                      exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inr hk) hmkMem (Classical.not_not.mp hhit)⟩
+                      exact .inr ⟨_, .secretLeak hmem hmkMem (Classical.not_not.mp hhit)⟩
+                    · rcases Classical.not_and_iff_not_or_not.mp h7 with hnar | hpe
+                      · obtain ⟨hk, hnb⟩ := Classical.not_imp.mp hnar
+                        rcases Classical.not_and_iff_not_or_not.mp hnb with hbang | hanch
+                        · exact .inr ⟨_, .exclamationFraming hmem hk (by
+                            cases hb : HasExclamationFraming a.content
+                            · exact absurd hb hbang
+                            · rfl)⟩
+                        · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
+                          obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
+                          exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inl hk) hmkMem (Classical.not_not.mp hhit)⟩
+                      · obtain ⟨hk, hanch⟩ := Classical.not_imp.mp hpe
+                        obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
+                        obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
+                        exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inr hk) hmkMem (Classical.not_not.mp hhit)⟩
       · obtain ⟨f, hf⟩ := Classical.not_forall.mp hexp
         obtain ⟨hmem, h1⟩ := Classical.not_imp.mp hf
         rcases Classical.not_and_iff_not_or_not.mp h1 with hpath | h2
@@ -2669,10 +2810,12 @@ theorem sampleValidCleanRoom_valid : ValidCleanRoomManifest sampleValidCleanRoom
     · refine ⟨safeRelativePath_of_bool (by decide),
         sampleSha256_valid, trivial, by decide,
         no_marker_in_list_of_all_false (by decide),
+        no_marker_in_list_of_all_false (by decide),
         (fun _ => ⟨by decide, no_marker_in_list_of_all_false (by decide)⟩),
         (fun h => by cases h)⟩
     · refine ⟨safeRelativePath_of_bool (by decide),
         sampleSha256Alt_valid, trivial, by decide,
+        no_marker_in_list_of_all_false (by decide),
         no_marker_in_list_of_all_false (by decide),
         (fun h => by cases h),
         (fun h => by cases h)⟩
@@ -3059,6 +3202,102 @@ theorem validateCleanRoom_refuses_unsafe_path_bypasses :
   exact validCleanRoomManifest_and_refusal_disjoint
     ((hf.2 _ List.mem_cons_self m).mp hok)
     (.unsafeExpectedPath hx hunsafe)
+
+theorem validateCleanRoom_refuses_secret_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → mk ∈ secretLeakMarkers →
+        ContainsMarker mk a.content →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem hmk hhit hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.secretLeak hmem hmk hhit)
+
+theorem validateCleanRoom_refuses_public_raw_holdout :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a, m.stageKind = .publicHandoff →
+        a ∈ m.stagedArtifacts → a.kind = .rawHoldoutPayload →
+        f m ≠ .admitted := by
+  intro f hf m a hsk hmem hk hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.forbiddenStagedKind hmem (by rw [hsk, hk]; exact id))
+
+def samplePriorVerdictManifest (sk : StageKind) : StagedManifest where
+  stageKind := sk
+  expectedFrozenArtifacts := [⟨"prior-verdict-r1.md", .priorRefereeVerdict, sampleSha256⟩]
+  stagedArtifacts :=
+    [ ⟨"prior-verdict-r1.md", .priorRefereeVerdict, sampleSha256,
+        "Round 1 Defect: remove self-assessed scores, unexecuted ranking tables, and prose bangs!"⟩ ]
+  computeLedger := sampleValidCleanRoom.computeLedger
+
+theorem validateCleanRoom_priorRefereeVerdict_admits_quoted_markers :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ sk : StageKind, f (samplePriorVerdictManifest sk) = .admitted := by
+  intro f hf sk
+  cases sk <;> refine (hf.2 _ List.mem_cons_self _).mpr ?_ <;>
+  · refine ⟨by decide, by decide, by decide, ?_, ?_, ?_, by decide, ?_, by decide, by decide, by decide⟩
+    · intro x hx
+      simp only [samplePriorVerdictManifest, List.mem_singleton] at hx
+      subst hx
+      exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide⟩
+    · intro a ha
+      simp only [samplePriorVerdictManifest, List.mem_singleton] at ha
+      subst ha
+      exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide,
+        no_marker_in_list_of_all_false (by decide),
+        no_marker_in_list_of_all_false (by decide),
+        (fun h => by cases h), (fun h => by cases h)⟩
+    · intro x hx a ha _
+      simp only [samplePriorVerdictManifest, List.mem_singleton] at hx ha
+      subst hx; subst ha; exact ⟨rfl, rfl⟩
+    · intro e he
+      simp only [samplePriorVerdictManifest, sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨⟨'r', by decide, by decide⟩, ⟨'e', by decide, by decide⟩⟩
+
+theorem validateCleanRoom_priorRefereeVerdict_refuses_local_path_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → a.kind = .priorRefereeVerdict →
+        mk ∈ localPathMarkers → ContainsMarker mk a.content →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem _ hmk hhit hok
+  exact validateCleanRoom_refuses_local_path_leak f hf m a mk hmem hmk hhit hok
+
+theorem validateCleanRoom_priorRefereeVerdict_refuses_secret_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → a.kind = .priorRefereeVerdict →
+        mk ∈ secretLeakMarkers → ContainsMarker mk a.content →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem _ hmk hhit hok
+  exact validateCleanRoom_refuses_secret_leak f hf m a mk hmem hmk hhit hok
+
+theorem validateCleanRoom_admits_code_span_bang :
+    ∀ txt, txt ∈ [ "Use `!needExp` when checking flags."
+                 , "Nested `` `!a && !b` `` syntax."
+                 , "```lean\ndef neg (b : Bool) : Bool := !b\n```"
+                 , "~~~sh\nif ! cmd; then exit 1; fi\n~~~"
+                 , "  ```lean\n  !needExp\n  ```\nTarget != arda." ] →
+      HasExclamationFraming txt = false := by
+  intro txt htxt
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at htxt
+  rcases htxt with rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem validateCleanRoom_refuses_prose_bang_outside_code :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ txt, txt ∈ [ "`!needExp` is a major win!"
+                   , "```lean\n!needExp\n```\nMajor win!"
+                   , "```lean\n!unclosed"
+                   , "Stray ` backtick then win!"
+                   , "Para 1 `\n\nMajor win!\n\nPara 3 `"
+                   , "```!inline``` Major win!" ] →
+        ∀ m a, a ∈ m.stagedArtifacts → a.kind = .narrativeDoc → a.content = txt →
+          f m ≠ .admitted := by
+  intro f hf txt htxt m a hmem hk hcontent hok
+  have hbang : HasExclamationFraming a.content = true := by
+    rw [hcontent]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at htxt
+    rcases htxt with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  exact validateCleanRoom_refuses_exclamation_framing f hf m a hmem hk hbang hok
 
 end CleanRoomAdequacy
 

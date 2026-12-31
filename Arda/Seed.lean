@@ -37,6 +37,18 @@ def admissionOfErrors {ε α : Type} (value : α) : List ε → AdmissionResult 
   | [] => .admitted value
   | e :: es => .refused e es
 
+def duplicateElems {α : Type} [BEq α] : List α → List α
+  | [] => []
+  | x :: rest =>
+    let tail := duplicateElems rest
+    if rest.contains x && !tail.contains x then x :: tail else tail
+
+def uniqueElems {α : Type} [BEq α] : List α → List α
+  | [] => []
+  | x :: rest =>
+    let tail := uniqueElems rest
+    if tail.contains x then tail else x :: tail
+
 namespace Seed
 
 def collisionErrors : List SeedEntry → List SeedError
@@ -53,7 +65,7 @@ def collisionErrors : List SeedEntry → List SeedError
     hits ++ collisionErrors rest
 
 def validateSeeds (ledger : SeedLedger) : CheckVerdict SeedError :=
-  let emptyErrs := if ledger.entries.isEmpty then [.emptySeedLedger] else []
+  let emptyErrs := if ledger.entries.isEmpty && ledger.retiredHoldoutSeeds.isEmpty then [.emptySeedLedger] else []
   let originErrs := ledger.entries.filterMap fun e =>
     if hasNonWhitespace e.origin then none else some (.blankSeedOrigin e.seed)
   let dupErrs := collisionErrors ledger.entries
@@ -68,6 +80,41 @@ def validateSeeds (ledger : SeedLedger) : CheckVerdict SeedError :=
     else
       some (.retiredHoldoutDropped s)
   verdictOfErrors (emptyErrs ++ originErrs ++ dupErrs ++ retiredReuseErrs ++ retiredDropErrs)
+
+def retireHoldoutSeeds (active : List SeedEntry) (retired : List UInt64)
+    (toRetire : List UInt64) : AdmissionResult SeedRetireError SeedLedger :=
+  let emptyErrs := if toRetire.isEmpty then [.emptyRetirementRequest] else []
+  let dupErrs := (duplicateElems toRetire).map .duplicateRetirementRequest
+  let reqErrs := (uniqueElems toRetire).flatMap fun s =>
+    if retired.contains s then
+      [.alreadyRetired s]
+    else
+      match active.filter (·.seed == s) with
+      | [] => [.seedNotFound s]
+      | matched =>
+        matched.filterMap fun e =>
+          if e.seedNamespace == .blindHoldout then none
+          else some (.nonHoldoutSeed s e.seedNamespace)
+  let preErrs :=
+    if active.isEmpty && retired.isEmpty then []
+    else
+      match validateSeeds
+          { entries := active
+            retiredHoldoutSeeds := retired
+            previousRetiredHoldoutSeeds := retired } with
+      | .admitted => []
+      | .refused e es => (e :: es).map .invalidSeedLedger
+  let postLedger : SeedLedger :=
+    { entries := active.filter fun e => !toRetire.contains e.seed
+      retiredHoldoutSeeds := retired ++ toRetire
+      previousRetiredHoldoutSeeds := retired }
+  let postErrs :=
+    if toRetire.isEmpty then []
+    else
+      match validateSeeds postLedger with
+      | .admitted => []
+      | .refused e es => (e :: es).map .invalidSeedLedger
+  admissionOfErrors postLedger (emptyErrs ++ dupErrs ++ reqErrs ++ preErrs ++ postErrs)
 
 end Seed
 

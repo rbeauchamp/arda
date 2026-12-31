@@ -49,7 +49,7 @@ def mappedZeroSeedLedger : SeedLedger :=
       , ⟨301, .blindHoldout, "camp-01"⟩ ] }
 
 theorem mappedValidSeedLedger_valid : ValidSeedLedger mappedValidSeedLedger := by
-  refine ⟨by decide, ?_, by decide, ?_, fun _ hs => hs⟩
+  refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ hs => hs⟩
   · intro e he
     simp only [mappedValidSeedLedger, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl <;> exact ⟨'c', by decide, by decide⟩
@@ -58,7 +58,7 @@ theorem mappedValidSeedLedger_valid : ValidSeedLedger mappedValidSeedLedger := b
     rcases he with rfl | rfl | rfl | rfl | rfl <;> decide
 
 theorem mappedZeroSeedLedger_valid : ValidSeedLedger mappedZeroSeedLedger := by
-  refine ⟨by decide, ?_, by decide, ?_, fun _ hs => hs⟩
+  refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ hs => hs⟩
   · intro e he
     simp only [mappedZeroSeedLedger, mappedValidSeedLedger, List.mem_cons, List.not_mem_nil,
       or_false] at he
@@ -501,7 +501,7 @@ theorem cleanRoom_compare_non_framing_bang_allowed :
     BlindArdaSpec.StagingContract.AntiAnchoringTextClean
         "Target != arda. > [!NOTE] See ![plot](fig.png) for measured data." ∧
       HasExclamationFraming "Target != arda. > [!NOTE] See ![plot](fig.png) for measured data." = false :=
-  ⟨BlindArdaSpec.StagingContract.witness_non_framing_bang_syntax_allowed, by decide⟩
+  ⟨BlindArdaSpec.StagingContract.witness_non_framing_bang_syntax_allowed, by decide +kernel⟩
 
 theorem cleanRoom_compare_exclamation_framing_refused :
     ¬ BlindArdaSpec.StagingContract.ValidCleanRoomStage

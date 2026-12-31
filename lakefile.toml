@@ -33,7 +33,7 @@ roots = ["Arda"]
 
 [[lean_lib]]
 name = "ArdaCLI"
-roots = ["Arda.Sha256", "Arda.Json", "Arda.Store", "Arda.CLI"]
+roots = ["Arda.Sha256", "Arda.Json", "Arda.Help", "Arda.Store", "Arda.CLI"]
 
 [[lean_exe]]
 name = "arda"

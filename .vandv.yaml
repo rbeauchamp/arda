@@ -146,12 +146,12 @@ verify:
     CLI refusal paths, SQLite WAL and `flock` persistence, JSON decoding errors, clean-room staging
     or verdict unsealing, `exec` process-group isolation, launcher resolution, or CLI flag errors.
     Decide each claim by what the change alters:
-    1. Drive `./.lake/build/bin/arda` (`seeds import|allocate|check`, `sources upsert|check`,
+    1. Drive `./.lake/build/bin/arda` (`seeds import|allocate|retire|check`, `sources upsert|check`,
        `check --seeds|--prior-art|--outcome|--clean-room`, `referee stage|unseal`, `exec`,
-       `--version`, `--help`, stdin `-`, and any CLI flags) and/or `scripts/arda.sh` end to end in a
+       `--version`, `--help`, `<subcmd> --help`, stdin `-`, and any CLI flags) and/or `scripts/arda.sh` end to end in a
        fresh temporary directory created with `mktemp -d` (removing it afterward and isolating
        `XDG_CACHE_HOME` so user state is untouched) whenever a change touches `Arda/Sha256.lean`,
-       `Arda/Json.lean`, `Arda/Store.lean`, `Arda/CLI.lean`, `Arda/Main.lean`, `c/**`,
+       `Arda/Json.lean`, `Arda/Help.lean`, `Arda/Store.lean`, `Arda/CLI.lean`, `Arda/Main.lean`, `c/**`,
        `scripts/arda.sh`, `scripts/check-docs.sh`, `plugin.json`, `rules/**`, `skills/**`, or
        `specification/tools/**`, or alters runtime behavior not settled by a kernel theorem. Drive
        both positive and fail-closed refusal cases for each runtime claim and report exact commands,

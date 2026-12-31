@@ -14,9 +14,9 @@ All four deliverables (`validateSeedsDeliverable`, `validatePriorArtDeliverable`
 
 All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, zero I/O, zero ambient state, zero comments):
 
-- **Pure implementation logic (`476` LOC, within Issue `#5`'s `< 600` pure implementation LOC estimate):** `Arda.lean` (`7`), `Arda/Seed.lean` (`74`), `Arda/Source.lean` (`102`), `Arda/Campaign.lean` (`144`), and `Arda/Hygiene.lean` (`149`).
-- **Closed domain ADTs (`318` LOC):** `Arda/Types.lean` (`318` LOC, expanded during Step 3 to make the six blind-audit invariants structural in the type layer).
-- **Combined `ArdaCore` total:** `794` LOC across the six `ArdaCore` library files (`Arda.lean` and `Arda/{Types,Seed,Source,Campaign,Hygiene}.lean`).
+- **Pure implementation logic (`635` LOC):** `Arda.lean` (`7`), `Arda/Seed.lean` (`121`, including pure `retireHoldoutSeeds` and `duplicateElems`/`uniqueElems`), `Arda/Source.lean` (`102`), `Arda/Campaign.lean` (`144`), and `Arda/Hygiene.lean` (`261`, including Markdown code-span and closed-fence-aware `hasExclamationFraming` and `secretLeakMarkers`).
+- **Closed domain ADTs (`329` LOC):** `Arda/Types.lean` (`329` LOC, including `ArtifactKind.priorRefereeVerdict`, `HygieneViolation.secretLeak`, and `SeedRetireError`).
+- **Combined `ArdaCore` total:** `964` LOC across the six `ArdaCore` library files (`Arda.lean` and `Arda/{Types,Seed,Source,Campaign,Hygiene}.lean`).
 
 ## Modules & Obligations
 
@@ -25,12 +25,12 @@ All `ArdaCore` modules use only pure Lean 4 `Init`/`Std` (zero `import Lean`, ze
 | `ArdaSpecification/Codes.lean` | Derived `LeanIntent.HasCode` instances for all `Arda.Types` declarations (`CodeAudit`-verified). |
 | `ArdaSpecification/Healthy.lean` | Independent `Healthy*` predicates (importing only `Arda.Types`, zero refusal constructors). |
 | `ArdaSpecification/Records.lean` | Four `IntentRecord` contracts (`validateSeedsRecord`, `validatePriorArtRecord`, `validateCampaignOutcomeRecord`, `validateCleanRoomRecord`). |
-| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 27 domain entailment theorems. |
+| `ArdaSpecification/Adequacy.lean` | Proves `O2`, `O2Run`, `O3`, `O4`, `O5`, `not_o5_eq`, `OPair`/`PairOf`, `Verdicts` (0 reported), `WitnessVerdicts` (0 reported), `extraTest`/`refuseGood` attacks, `Healthy` positive/negative/outside/reason-classified theorems, and 36 domain entailment theorems (covering retired-only seed ledgers, `priorRefereeVerdict`, secret-leak and public-holdout refusal, and Markdown code-span vs. prose exclamation boundaries). |
 | `ArdaSpecification/BlindSecondModel.lean` | Independent blind formalization committed verbatim (module-adapted for Lean 4.37 `module` visibility with synthetic path redaction on the local-path leak witness). |
 | `ArdaSpecification/Comparison.lean` | 30 formal comparative theorems mapping `BlindSecondModel` witnesses, refutations, and explicit boundary separations onto all four `IntentRecord`s. |
 | `ArdaSpecification/Explanations.lean` | Plain-English restatements read from the finished predicates (`Restatement.unconfirmed`, `Settled.unsettled`). |
 | `ArdaSpecification/Deliverables.lean` | Four `LeanIntent.Deliverable` values (all `AwaitingImplementation`s retired in Step 5). |
-| `ArdaSpecification/Refinement.lean` | Proves `Meets`, `Fulfilled`, and `Refines` for all four executing `ArdaCore` functions. |
+| `ArdaSpecification/Refinement.lean` | Proves `Meets`, `Fulfilled`, and `Refines` for all four executing `ArdaCore` functions, pure `Arda.Seed.retireHoldoutSeeds` soundness/monotonicity/fail-closed refusal theorems, and `duplicate_compute_run_id` deduplication. |
 | `ArdaSpecification/Implementations.lean` | Binds the four bare executing `ArdaCore` constants (`Arda.Seed.validateSeeds`, `Arda.Source.validatePriorArt`, `Arda.Campaign.validateCampaignOutcome`, `Arda.Hygiene.validateCleanRoom`). |
 | `ArdaSpecification/Required.lean` | Four `LeanIntent.Required` entries tying all obligations, blind comparisons, and refinement proofs into `Required.Read.check`. |
 | `ArdaSpecification/Execution.lean` | Four `LeanIntent.Runs` declarations binding all four `ArdaCore` deliverables to the native `arda` executable (`Execution.Read.checkStrict`, `executed=4`, `library_not_run=0`). |

@@ -39,6 +39,7 @@ deriving instance LeanIntent.HasCode for Arda.StagedArtifact
 deriving instance LeanIntent.HasCode for Arda.StagedManifest
 deriving instance LeanIntent.HasCode for Arda.HygieneViolation
 deriving instance LeanIntent.HasCode for Arda.SeedError
+deriving instance LeanIntent.HasCode for Arda.SeedRetireError
 deriving instance LeanIntent.HasCode for Arda.PriorArtError
 deriving instance LeanIntent.HasCode for Arda.OutcomeGovernanceError
 deriving instance LeanIntent.HasCode for Arda.OutcomeClaimError

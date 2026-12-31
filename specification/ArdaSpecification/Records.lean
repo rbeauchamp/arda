@@ -83,6 +83,16 @@ def localPathMarkers : List String :=
   , ":\\Users\\"
   , ":/Users/" ]
 
+def secretLeakMarkers : List String :=
+  [ "-----BEGIN PRIVATE KEY-----"
+  , "-----BEGIN RSA PRIVATE KEY-----"
+  , "-----BEGIN EC PRIVATE KEY-----"
+  , "-----BEGIN OPENSSH PRIVATE KEY-----"
+  , "github_pat_"
+  , "ghp_"
+  , "sk-ant-"
+  , "AIzaSy" ]
+
 def antiAnchoringMarkers : List String :=
   [ "breakthrough"
   , "revolutionary"
@@ -135,27 +145,130 @@ def AllowedArtifactKind : StageKind → ArtifactKind → Prop
   | .publicHandoff, .rawHoldoutPayload => False
   | _, _ => True
 
-def hasExclamationFramingAux : Option Char → List Char → Bool
-  | _, [] => false
-  | prev, '!' :: rest =>
-    let isNotEq := match rest with | '=' :: _ => true | _ => false
-    let isImage := match rest with | '[' :: _ => true | _ => false
-    let isAlert := prev == some '['
-    if isNotEq || isImage || isAlert then
-      hasExclamationFramingAux (some '!') rest
+def countLeadingChar (ch : Char) : List Char → Nat × List Char
+  | c :: rest =>
+    if c == ch then
+      let (n, tail) := countLeadingChar ch rest
+      (n + 1, tail)
     else
-      true
-  | _, c :: rest => hasExclamationFramingAux (some c) rest
+      (0, c :: rest)
+  | [] => (0, [])
+
+def lineHasNoBacktick : List Char → Bool
+  | [] => true
+  | '\n' :: _ => true
+  | '`' :: _ => false
+  | _ :: rest => lineHasNoBacktick rest
+
+def dropToNextLine : List Char → Option (List Char)
+  | [] => none
+  | c :: rest =>
+    if c == '\n' then some rest else dropToNextLine rest
+
+def isBlankLineRest : List Char → Option (List Char)
+  | [] => some []
+  | c :: rest =>
+    if c == '\n' then some rest
+    else if c == ' ' || c == '\t' || c == '\r' then isBlankLineRest rest
+    else none
+
+def startsWithBlankLine : List Char → Bool
+  | '\n' :: rest => (isBlankLineRest rest).isSome
+  | '\r' :: '\n' :: rest => (isBlankLineRest rest).isSome
+  | _ => false
+
+def skipIndent : List Char → List Char
+  | [] => []
+  | c :: rest =>
+    if c == ' ' || c == '\t' then skipIndent rest else c :: rest
+
+def findClosingBackticks : Nat → Nat → List Char → Option (List Char)
+  | _, _, [] => none
+  | 0, _, _ :: _ => none
+  | fuel + 1, n, c :: rest =>
+    if c == '`' then
+      let res := countLeadingChar '`' rest
+      if res.1 + 1 == n then
+        some res.2
+      else
+        findClosingBackticks fuel n res.2
+    else if startsWithBlankLine (c :: rest) then
+      none
+    else
+      findClosingBackticks fuel n rest
+
+def findClosingFence : Nat → Char → Nat → List Char → Option (List Char)
+  | _, _, _, [] => none
+  | 0, _, _, _ :: _ => none
+  | fuel + 1, ch, minLen, c :: rest =>
+    let res := countLeadingChar ch (skipIndent (c :: rest))
+    if res.1 ≥ minLen then
+      match isBlankLineRest res.2 with
+      | some afterLine => some afterLine
+      | none =>
+        match dropToNextLine res.2 with
+        | some nextLine => findClosingFence fuel ch minLen nextLine
+        | none => none
+    else
+      match dropToNextLine (c :: rest) with
+      | some nextLine => findClosingFence fuel ch minLen nextLine
+      | none => none
+
+def hasExclamationFramingAux : Nat → Bool → Option Char → List Char → Bool
+  | _, _, _, [] => false
+  | 0, _, _, _ :: _ => true
+  | fuel + 1, atLineStart, prev, c :: rest =>
+    if c == ' ' || c == '\t' then
+      hasExclamationFramingAux fuel atLineStart (some c) rest
+    else if c == '\n' then
+      hasExclamationFramingAux fuel true (some '\n') rest
+    else if c == '`' then
+      let res := countLeadingChar '`' rest
+      let n := res.1 + 1
+      if atLineStart && n ≥ 3 && lineHasNoBacktick res.2 then
+        match dropToNextLine res.2 with
+        | some body =>
+          match findClosingFence body.length '`' n body with
+          | some afterFence => hasExclamationFramingAux fuel true none afterFence
+          | none => hasExclamationFramingAux fuel false (some '`') res.2
+        | none => hasExclamationFramingAux fuel false (some '`') res.2
+      else
+        match findClosingBackticks res.2.length n res.2 with
+        | some afterSpan => hasExclamationFramingAux fuel false (some '`') afterSpan
+        | none => hasExclamationFramingAux fuel false (some '`') res.2
+    else if c == '~' then
+      let res := countLeadingChar '~' rest
+      let n := res.1 + 1
+      if atLineStart && n ≥ 3 then
+        match dropToNextLine res.2 with
+        | some body =>
+          match findClosingFence body.length '~' n body with
+          | some afterFence => hasExclamationFramingAux fuel true none afterFence
+          | none => hasExclamationFramingAux fuel false (some '~') res.2
+        | none => hasExclamationFramingAux fuel false (some '~') res.2
+      else
+        hasExclamationFramingAux fuel false (some '~') res.2
+    else if c == '!' then
+      let isNotEq := match rest with | '=' :: _ => true | _ => false
+      let isImage := match rest with | '[' :: _ => true | _ => false
+      let isAlert := prev == some '['
+      if isNotEq || isImage || isAlert then
+        hasExclamationFramingAux fuel false (some '!') rest
+      else
+        true
+    else
+      hasExclamationFramingAux fuel false (some c) rest
 
 def HasExclamationFraming (s : String) : Bool :=
-  hasExclamationFramingAux none s.toList
+  let cs := s.toList
+  hasExclamationFramingAux cs.length true none cs
 
 def itemizedDurationMs : List ComputeEntry → Nat
   | [] => 0
   | e :: rest => e.durationMs + itemizedDurationMs rest
 
 def ValidSeedLedger (ledger : SeedLedger) : Prop :=
-  ledger.entries ≠ [] ∧
+  (ledger.entries ≠ [] ∨ ledger.retiredHoldoutSeeds ≠ []) ∧
   (∀ e ∈ ledger.entries, HasNonWhitespace e.origin) ∧
   (ledger.entries.map (·.seed)).Nodup ∧
   (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds) ∧
@@ -164,6 +277,7 @@ def ValidSeedLedger (ledger : SeedLedger) : Prop :=
 inductive SeedRefusal (ledger : SeedLedger) : SeedError → Prop where
   | emptySeedLedger :
       ledger.entries = [] →
+      ledger.retiredHoldoutSeeds = [] →
       SeedRefusal ledger .emptySeedLedger
   | blankSeedOrigin {e} :
       e ∈ ledger.entries →
@@ -556,6 +670,7 @@ def ValidCleanRoomManifest (m : StagedManifest) : Prop :=
     AllowedArtifactKind m.stageKind a.kind ∧
     a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
     (∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk a.content) ∧
+    (∀ mk ∈ secretLeakMarkers, ¬ ContainsMarker mk a.content) ∧
     (a.kind = .narrativeDoc →
       HasExclamationFraming a.content = false ∧
       ∀ mk ∈ antiAnchoringMarkers, ¬ ContainsMarker mk a.content) ∧
@@ -622,6 +737,11 @@ inductive CleanRoomRefusal (m : StagedManifest) : CleanRoomError → Prop where
       mk ∈ localPathMarkers →
       ContainsMarker mk a.content →
       CleanRoomRefusal m (.hygieneViolation (.localPathLeak a.path mk))
+  | secretLeak {a mk} :
+      a ∈ m.stagedArtifacts →
+      mk ∈ secretLeakMarkers →
+      ContainsMarker mk a.content →
+      CleanRoomRefusal m (.hygieneViolation (.secretLeak a.path mk))
   | exclamationFraming {a} :
       a ∈ m.stagedArtifacts →
       a.kind = .narrativeDoc →

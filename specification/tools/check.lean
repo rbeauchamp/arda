@@ -99,7 +99,15 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateSeeds_refuses_cross_namespace_collision
       , ``validateSeeds_refuses_retired_holdout_reuse
       , ``validateSeeds_refuses_retired_holdout_dropped
-      , ``validateSeeds_meets, ``validateSeeds_fulfilled, ``validateSeeds_refines ])
+      , ``validateSeeds_admits_retired_only_ledger
+      , ``validateSeeds_refuses_completely_empty_ledger
+      , ``validateSeeds_meets, ``validateSeeds_fulfilled, ``validateSeeds_refines
+      , ``retireHoldoutSeeds_admitted_valid
+      , ``retireHoldoutSeeds_refuses_empty
+      , ``retireHoldoutSeeds_refuses_duplicate_request
+      , ``retireHoldoutSeeds_refuses_missing
+      , ``retireHoldoutSeeds_refuses_non_holdout
+      , ``retireHoldoutSeeds_refuses_already_retired ])
   , (``ArdaSpecification.Required.validatePriorArtRequired,
       ``ArdaSpecification.Deliverables.validatePriorArtDeliverable,
       [ ``validatePriorArt_o2, ``validatePriorArt_o2Run, ``validatePriorArt_o3
@@ -191,7 +199,15 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateCleanRoom_refuses_compute_budget_exceeded
       , ``validateCleanRoom_refuses_unsafe_path
       , ``validateCleanRoom_refuses_unsafe_path_bypasses
-      , ``validateCleanRoom_meets, ``validateCleanRoom_fulfilled, ``validateCleanRoom_refines ]) ]
+      , ``validateCleanRoom_refuses_secret_leak
+      , ``validateCleanRoom_refuses_public_raw_holdout
+      , ``validateCleanRoom_priorRefereeVerdict_admits_quoted_markers
+      , ``validateCleanRoom_priorRefereeVerdict_refuses_local_path_leak
+      , ``validateCleanRoom_priorRefereeVerdict_refuses_secret_leak
+      , ``validateCleanRoom_admits_code_span_bang
+      , ``validateCleanRoom_refuses_prose_bang_outside_code
+      , ``validateCleanRoom_meets, ``validateCleanRoom_fulfilled, ``validateCleanRoom_refines
+      , ``validateCleanRoom_dupRunErrs_dedup ]) ]
 
 end ExpectedRequired
 
