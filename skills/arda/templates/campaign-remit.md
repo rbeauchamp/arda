@@ -4,12 +4,14 @@ Fill every section completely before admitting a campaign into `Active`. Unreque
 
 ## Campaign Metadata & Role Separation
 
-- **Campaign ID:** `<unique-campaign-id>`
+Use stable, human-readable role labels or public handles below; never record opaque internal session/conversation IDs, ULIDs, machine-local paths, or private custody tokens in the Campaign Remit.
+
+- **Campaign ID:** `<unique-human-readable-campaign-id>`
 - **Target Project (External, Strictly Not `arda`):** `<target-project-name-and-pinned-revision>`
-- **Human Owner (Directs Target Project):** `<human-owner-id>`
-- **Authorizing Actor (`AuthOrResolver`):** `<human-owner-id | delegated-coordinator-id-with-grant-ref>`
-- **Investigator(s) (`Investigator(C)` — Disjoint from Auth/Resolver & Referees):** `<investigator-id(s)>`
-- **Blind Referee Assignment Authority (Disjoint from Investigator):** `<independent-assignment-authority>`
+- **Human Owner (Directs Target Project):** `<human-owner-handle>`
+- **Authorizing Actor (`AuthOrResolver`):** `<human-owner-handle | delegated-coordinator-role-and-public-grant-ref>`
+- **Investigator(s) (`Investigator(C)` — Disjoint from Auth/Resolver & Referees):** `<investigator-role-label(s)>`
+- **Blind Referee Assignment Authority (Disjoint from Investigator):** `<independent-assignment-authority-role>`
 - **Initial Campaign State:** `Active`
 
 ## 1. Research Question

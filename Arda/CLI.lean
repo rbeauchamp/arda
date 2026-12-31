@@ -1,5 +1,6 @@
 module
 
+public import Arda.Help
 public import Arda.Sha256
 public import Arda.Store
 
@@ -8,23 +9,12 @@ public import Arda.Store
 namespace Arda.CLI
 
 open Arda
+open Arda.Help
 open Arda.Json
 open Arda.Sha256
 open Arda.Store
 
 def toolVersion : String := "0.2.0"
-
-def usageText : String :=
-  "Usage:\n" ++
-  "  arda --version | --help\n" ++
-  "  arda seeds import --db <path> --namespace <exploratory|blind_holdout|sealed_target> --origin <label> --campaign <id> <file|->\n" ++
-  "  arda seeds allocate --db <path> --namespace <exploratory|blind_holdout|sealed_target> --origin <label> --campaign <id> --count <N> [--start <UInt64>] [--retire-holdout]\n" ++
-  "  arda seeds check --db <path>\n" ++
-  "  arda sources upsert|check --db <path> --audit <json|->\n" ++
-  "  arda check --seeds|--prior-art|--outcome|--clean-room <json|->\n" ++
-  "  arda referee stage --manifest <json|-> --source-dir <dir> --out-dir <dir> [--stage-kind <referee_packet|public_handoff>]\n" ++
-  "  arda referee unseal --verdicts-dir <dir> --min-referees <N>\n" ++
-  "  arda exec -- <cmd> [args...]"
 
 def readTextArg (path : String) : IO String := do
   if path == "-" then (← IO.getStdin).readToEnd else IO.FS.readFile path
@@ -36,14 +26,22 @@ def emitVerdict {ε : Type} (fmt : ε → String) : CheckVerdict ε → IO UInt3
   | .admitted => do IO.println "ADMITTED"; return 0
   | .refused e es => do IO.eprintln ("REFUSED " ++ " ".intercalate ((e :: es).map fmt)); return 1
 
+def emitVerdictWith {ε : Type} (fmt : ε → String) (summary : String) : CheckVerdict ε → IO UInt32
+  | .admitted => do IO.println s!"ADMITTED {summary}"; return 0
+  | .refused e es => do IO.eprintln ("REFUSED " ++ " ".intercalate ((e :: es).map fmt)); return 1
+
 def emitAdmission {ε α : Type} (fmtE : ε → String) (fmtA : α → String) : AdmissionResult ε α → IO UInt32
   | .admitted v => do IO.println s!"ADMITTED {fmtA v}"; return 0
   | .refused e es => do IO.eprintln ("REFUSED " ++ " ".intercalate ((e :: es).map fmtE)); return 1
 
 def runSeedsImport (args : List String) : IO UInt32 := do
-  let (kv, _, pos) ← IO.ofExcept (parseFlagMap [] ["--db", "--namespace", "--origin", "--campaign"] args)
+  let (kv, bf, pos) ← IO.ofExcept (parseFlagMap ["--retire-holdout"] ["--db", "--namespace", "--origin", "--campaign"] args)
   let db ← IO.ofExcept (reqFlag kv "--db")
-  let ns ← IO.ofExcept (reqFlag kv "--namespace" >>= parseNamespaceStr)
+  let retireHoldout := bf.contains "--retire-holdout"
+  let ns ← match optFlag kv "--namespace" with
+    | some s => IO.ofExcept (parseNamespaceStr s)
+    | none => if retireHoldout then pure .blindHoldout else IO.ofExcept (reqFlag kv "--namespace" >>= parseNamespaceStr)
+  if retireHoldout && ns != .blindHoldout then throw <| IO.userError "--retire-holdout requires --namespace blind_holdout"
   let origin ← IO.ofExcept (reqFlag kv "--origin")
   let campaign ← IO.ofExcept (reqFlag kv "--campaign")
   unless Arda.hasNonWhitespace campaign do throw <| IO.userError "blank --campaign"
@@ -51,15 +49,22 @@ def runSeedsImport (args : List String) : IO UInt32 := do
   let seeds ← IO.ofExcept (parseSeedInput (← readTextArg srcPath))
   if seeds.isEmpty then throw <| IO.userError "no seeds found in input"
   let incoming := seeds.map fun s => { seed := s, seedNamespace := ns, origin : SeedEntry }
-  let verdict ← withWriteTx db fun conn => do
+  let (verdict, summary) ← withWriteTx db fun conn => do
     let (active, retired) ← loadSeeds conn
-    let v := Arda.Seed.validateSeeds { entries := active ++ incoming, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired }
+    let vPre := Arda.Seed.validateSeeds { entries := active ++ incoming, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired }
+    let (v, postActive, postRetired) :=
+      match vPre with
+      | .refused _ _ => (vPre, active, retired)
+      | .admitted =>
+        if retireHoldout then
+          (Arda.Seed.validateSeeds { entries := active, retiredHoldoutSeeds := retired ++ seeds, previousRetiredHoldoutSeeds := retired }, active, retired ++ seeds)
+        else (vPre, active ++ incoming, retired)
     match v with
     | .admitted =>
-      for e in incoming do insertSeed conn e false campaign
-      return (true, v)
-    | .refused _ _ => return (false, v)
-  emitVerdict formatSeedError verdict
+      for e in incoming do insertSeed conn e retireHoldout campaign
+      return (true, (v, formatSeedSummary postActive postRetired))
+    | .refused _ _ => return (false, (v, ""))
+  emitVerdictWith formatSeedError summary verdict
 
 def runSeedsAllocate (args : List String) : IO UInt32 := do
   let (kv, bf, pos) ← IO.ofExcept (parseFlagMap ["--retire-holdout"] ["--db", "--namespace", "--origin", "--campaign", "--count", "--start"] args)
@@ -73,50 +78,74 @@ def runSeedsAllocate (args : List String) : IO UInt32 := do
   let start ← match optFlag kv "--start" with | some s => IO.ofExcept (parseCanonicalUInt64 s) | none => pure 1
   let retireHoldout := bf.contains "--retire-holdout"
   if retireHoldout && ns != .blindHoldout then throw <| IO.userError "--retire-holdout requires --namespace blind_holdout"
-  let (verdict, allocated) ← withWriteTx db fun conn => do
+  let (verdict, summary, allocated) ← withWriteTx db fun conn => do
     let (active, retired) ← loadSeeds conn
     let proposed ← IO.ofExcept (proposeDisjointSeeds (active.map (·.seed) ++ retired) start count)
     let entries := proposed.map fun s => { seed := s, seedNamespace := ns, origin : SeedEntry }
     let vPre := Arda.Seed.validateSeeds { entries := active ++ entries, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired }
-    let v :=
+    let (v, postActive, postRetired) :=
       match vPre with
-      | .refused _ _ => vPre
+      | .refused _ _ => (vPre, active, retired)
       | .admitted =>
         if retireHoldout then
-          Arda.Seed.validateSeeds { entries := active, retiredHoldoutSeeds := retired ++ proposed, previousRetiredHoldoutSeeds := retired }
-        else vPre
+          (Arda.Seed.validateSeeds { entries := active, retiredHoldoutSeeds := retired ++ proposed, previousRetiredHoldoutSeeds := retired }, active, retired ++ proposed)
+        else (vPre, active ++ entries, retired)
     match v with
     | .admitted =>
       for e in entries do insertSeed conn e retireHoldout campaign
-      return (true, (v, proposed))
-    | .refused _ _ => return (false, (v, []))
-  let code ← emitVerdict formatSeedError verdict
+      return (true, (v, formatSeedSummary postActive postRetired, proposed))
+    | .refused _ _ => return (false, (v, "", []))
+  let code ← emitVerdictWith formatSeedError summary verdict
   if code == 0 then for s in allocated do IO.println (toString s)
   return code
+
+def runSeedsRetire (args : List String) : IO UInt32 := do
+  let (kv, _, pos) ← IO.ofExcept (parseFlagMap [] ["--db"] args)
+  let db ← IO.ofExcept (reqFlag kv "--db")
+  let [srcPath] := pos | throw <| IO.userError "seeds retire requires exactly one input file or '-'"
+  unless ← (System.FilePath.mk db).pathExists do throw <| IO.userError s!"database does not exist: {db}"
+  let seeds ← IO.ofExcept (parseSeedInput (← readTextArg srcPath))
+  let res ← withWriteTx db fun conn => do
+    let (active, retired) ← loadSeeds conn
+    let r := Arda.Seed.retireHoldoutSeeds { active, retired, toRetire := seeds }
+    match r with
+    | .admitted _ =>
+      for s in seeds do retireSeed conn s
+      return (true, r)
+    | .refused _ _ => return (false, r)
+  emitAdmission formatSeedRetireError (fun post => formatSeedSummary post.entries post.retiredHoldoutSeeds) res
 
 def runSeedsCheck (args : List String) : IO UInt32 := do
   let (kv, _, pos) ← IO.ofExcept (parseFlagMap [] ["--db"] args)
   unless pos.isEmpty do throw <| IO.userError s!"unexpected positional arguments: {pos}"
   let (active, retired) ← withReadDb (← IO.ofExcept (reqFlag kv "--db")) loadSeeds
-  emitVerdict formatSeedError (Arda.Seed.validateSeeds { entries := active, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired })
+  let v := Arda.Seed.validateSeeds { entries := active, retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := retired }
+  emitVerdictWith formatSeedError (formatSeedSummary active retired) v
 
 def runSources (persist : Bool) (args : List String) : IO UInt32 := do
   let (kv, _, pos) ← IO.ofExcept (parseFlagMap [] ["--db", "--audit"] args)
   unless pos.isEmpty do throw <| IO.userError s!"unexpected positional arguments: {pos}"
   let db ← IO.ofExcept (reqFlag kv "--db")
-  let audit ← IO.ofExcept (parse (← readTextArg (← IO.ofExcept (reqFlag kv "--audit"))) >>= decodePriorArtAudit)
-  let evalWith (existing : List PriorArtRecord) :=
-    Arda.Source.validatePriorArt { audit with records := mergePriorArtRecords existing audit.records, previousRecords := existing ++ audit.previousRecords }
-  let verdict ← if persist then
+  let audit? ← match optFlag kv "--audit" with
+    | some p => some <$> IO.ofExcept (parse (← readTextArg p) >>= decodePriorArtAudit)
+    | none => if persist then throw <| IO.userError "missing required flag '--audit'" else pure none
+  let evalWith (existing : List PriorArtRecord) : CheckVerdict PriorArtError × List PriorArtRecord :=
+    match audit? with
+    | some audit =>
+      let merged := mergePriorArtRecords existing audit.records
+      (Arda.Source.validatePriorArt { audit with records := merged, previousRecords := existing ++ audit.previousRecords }, merged)
+    | none =>
+      (Arda.Source.validatePriorArt { searchScope := "db", records := existing, previousRecords := existing, citations := [], requiresZeroUnreadPredating := false }, existing)
+  let (verdict, finalRecs) ← if persist then
     withWriteTx db fun conn => do
-      let v := evalWith (← loadSources conn)
+      let (v, merged) := evalWith (← loadSources conn)
       match v with
       | .admitted =>
-        for r in audit.records do upsertSource conn r
-        return (true, v)
-      | .refused _ _ => return (false, v)
+        if let some audit := audit? then for r in audit.records do upsertSource conn r
+        return (true, (v, merged))
+      | .refused _ _ => return (false, (v, merged))
   else withReadDb db fun conn => return evalWith (← loadSources conn)
-  emitVerdict formatPriorArtError verdict
+  emitVerdictWith formatPriorArtError (formatSourceSummary finalRecs) verdict
 
 def runCheck (args : List String) : IO UInt32 := do
   match args with
@@ -234,11 +263,12 @@ def runExec (args : List String) : IO UInt32 := do
 
 def run (args : List String) : IO UInt32 := do
   try
+    if let some h := helpFor args then IO.println h; return 0
     match args with
     | ["--version"] => IO.println s!"arda {toolVersion} (Lean {Lean.versionString})"; return 0
-    | ["--help"] => IO.println usageText; return 0
     | "seeds" :: "import" :: rest => runSeedsImport rest
     | "seeds" :: "allocate" :: rest => runSeedsAllocate rest
+    | "seeds" :: "retire" :: rest => runSeedsRetire rest
     | "seeds" :: "check" :: rest => runSeedsCheck rest
     | "sources" :: "upsert" :: rest => runSources true rest
     | "sources" :: "check" :: rest => runSources false rest

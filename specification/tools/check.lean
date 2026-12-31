@@ -19,6 +19,7 @@ def allowedAxioms : List Name :=
 
 def recordNames : List Name :=
   [ `ArdaSpecification.Records.validateSeedsRecord
+  , `ArdaSpecification.Records.retireHoldoutSeedsRecord
   , `ArdaSpecification.Records.validatePriorArtRecord
   , `ArdaSpecification.Records.validateCampaignOutcomeRecord
   , `ArdaSpecification.Records.validateCleanRoomRecord ]
@@ -99,7 +100,36 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateSeeds_refuses_cross_namespace_collision
       , ``validateSeeds_refuses_retired_holdout_reuse
       , ``validateSeeds_refuses_retired_holdout_dropped
+      , ``validateSeeds_admits_retired_only_ledger
+      , ``validateSeeds_refuses_completely_empty_ledger
       , ``validateSeeds_meets, ``validateSeeds_fulfilled, ``validateSeeds_refines ])
+  , (``ArdaSpecification.Required.retireHoldoutSeedsRequired,
+      ``ArdaSpecification.Deliverables.retireHoldoutSeedsDeliverable,
+      [ ``retireHoldoutSeeds_o2, ``retireHoldoutSeeds_o2Run, ``retireHoldoutSeeds_o3
+      , ``retireHoldoutSeeds_o4, ``retireHoldoutSeeds_o5
+      , ``retire_compare_valid_step
+      , ``retire_compare_already_retired_refused
+      , ``retire_compare_empty_request_refused
+      , ``retire_compare_duplicate_request_refused
+      , ``retire_compare_non_holdout_separation
+      , ``retireHoldoutSeeds_not_o5_eq
+      , ``retireHoldoutSeeds_verdicts
+      , ``retireHoldoutSeeds_oPair_whole
+      , ``retireHoldoutSeeds_perInput_pairOf, ``retireHoldoutSeeds_perInput_oPair
+      , ``retireHoldoutSeeds_whole_witnessVerdicts
+      , ``retireHoldoutSeeds_extraTest_attack_fails, ``retireHoldoutSeeds_refuseGood_attack_fails
+      , ``retireHoldoutSeeds_healthy_owed, ``retireHoldoutSeeds_positive_model
+      , ``retireHoldoutSeeds_negative_model, ``retireHoldoutSeeds_outside_healthy
+      , ``retireHoldoutSeeds_reason_classified
+      , ``retireHoldoutSeeds_admitted_monotone_and_valid
+      , ``retireHoldoutSeeds_refuses_empty
+      , ``retireHoldoutSeeds_refuses_duplicate_request
+      , ``retireHoldoutSeeds_refuses_missing
+      , ``retireHoldoutSeeds_refuses_non_holdout
+      , ``retireHoldoutSeeds_refuses_already_retired
+      , ``retireHoldoutSeeds_refuses_invalid_pre_ledger
+      , ``retireHoldoutSeeds_admits_valid_single_and_all_holdout
+      , ``retireHoldoutSeeds_meets, ``retireHoldoutSeeds_fulfilled, ``retireHoldoutSeeds_refines ])
   , (``ArdaSpecification.Required.validatePriorArtRequired,
       ``ArdaSpecification.Deliverables.validatePriorArtDeliverable,
       [ ``validatePriorArt_o2, ``validatePriorArt_o2Run, ``validatePriorArt_o3
@@ -191,7 +221,15 @@ def expectedRequired : List (Name × Name × List Name) :=
       , ``validateCleanRoom_refuses_compute_budget_exceeded
       , ``validateCleanRoom_refuses_unsafe_path
       , ``validateCleanRoom_refuses_unsafe_path_bypasses
-      , ``validateCleanRoom_meets, ``validateCleanRoom_fulfilled, ``validateCleanRoom_refines ]) ]
+      , ``validateCleanRoom_refuses_secret_leak
+      , ``validateCleanRoom_refuses_public_raw_holdout
+      , ``validateCleanRoom_priorRefereeVerdict_admits_quoted_markers
+      , ``validateCleanRoom_priorRefereeVerdict_refuses_local_path_leak
+      , ``validateCleanRoom_priorRefereeVerdict_refuses_secret_leak
+      , ``validateCleanRoom_admits_code_span_bang
+      , ``validateCleanRoom_refuses_prose_bang_outside_code
+      , ``validateCleanRoom_meets, ``validateCleanRoom_fulfilled, ``validateCleanRoom_refines
+      , ``validateCleanRoom_dupRunErrs_dedup ]) ]
 
 end ExpectedRequired
 
@@ -336,8 +374,8 @@ public unsafe def main (args : List String) : IO Unit := do
           hasCodeAuditTarget ci then
         n :: acc
       else acc
-    unless auditTargets.length ≥ 8 do
-      throwError "expected at least 8 CodeAudit targets (4 Verdicts + 4 WitnessVerdicts), found {auditTargets.length}"
+    unless auditTargets.length ≥ 10 do
+      throwError "expected at least 10 CodeAudit targets (5 Verdicts + 5 WitnessVerdicts), found {auditTargets.length}"
     for tgt in auditTargets do
       CodeAudit.requireCodes tgt
     let ownersLogs ← Confirmation.Read.declaredIn built ``LeanIntent.OwnersLog

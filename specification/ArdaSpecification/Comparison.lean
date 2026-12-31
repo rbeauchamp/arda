@@ -49,7 +49,7 @@ def mappedZeroSeedLedger : SeedLedger :=
       , ⟨301, .blindHoldout, "camp-01"⟩ ] }
 
 theorem mappedValidSeedLedger_valid : ValidSeedLedger mappedValidSeedLedger := by
-  refine ⟨by decide, ?_, by decide, ?_, fun _ hs => hs⟩
+  refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ hs => hs⟩
   · intro e he
     simp only [mappedValidSeedLedger, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl <;> exact ⟨'c', by decide, by decide⟩
@@ -58,7 +58,7 @@ theorem mappedValidSeedLedger_valid : ValidSeedLedger mappedValidSeedLedger := b
     rcases he with rfl | rfl | rfl | rfl | rfl <;> decide
 
 theorem mappedZeroSeedLedger_valid : ValidSeedLedger mappedZeroSeedLedger := by
-  refine ⟨by decide, ?_, by decide, ?_, fun _ hs => hs⟩
+  refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ hs => hs⟩
   · intro e he
     simp only [mappedZeroSeedLedger, mappedValidSeedLedger, List.mem_cons, List.not_mem_nil,
       or_false] at he
@@ -126,6 +126,126 @@ theorem seeds_compare_zero_seed_separation :
     (hf.2 _ List.mem_cons_self mappedZeroSeedLedger).mpr mappedZeroSeedLedger_valid⟩
 
 end SeedComparison
+
+section SeedRetirementComparison
+
+def mappedValidRetirement : SeedRetirementRequest where
+  active :=
+    [ ⟨201, .exploratory, "camp-01"⟩
+    , ⟨202, .exploratory, "camp-01"⟩
+    , ⟨301, .blindHoldout, "camp-01"⟩
+    , ⟨900001, .sealedTarget, "rbeauchamp/acorn"⟩
+    , ⟨900002, .sealedTarget, "rbeauchamp/acorn"⟩ ]
+  retired := [101, 102]
+  toRetire := [301]
+
+def mappedAlreadyRetiredRequest : SeedRetirementRequest :=
+  { mappedValidRetirement with toRetire := [101] }
+
+def mappedEmptyRetirementRequest : SeedRetirementRequest :=
+  { mappedValidRetirement with toRetire := [] }
+
+def mappedDupRetirementRequest : SeedRetirementRequest :=
+  { mappedValidRetirement with toRetire := [301, 301] }
+
+def mappedExploratoryRetirementRequest : SeedRetirementRequest :=
+  { mappedValidRetirement with toRetire := [201] }
+
+theorem mappedValidRetirement_valid : ValidSeedRetirement mappedValidRetirement := by
+  have hfilt : (postRetirementLedger mappedValidRetirement).entries =
+      [ ⟨201, .exploratory, "camp-01"⟩
+      , ⟨202, .exploratory, "camp-01"⟩
+      , ⟨900001, .sealedTarget, "rbeauchamp/acorn"⟩
+      , ⟨900002, .sealedTarget, "rbeauchamp/acorn"⟩ ] := by decide
+  refine ⟨by decide, by decide, mappedValidSeedLedger_valid, ?_, ?_⟩
+  · refine ⟨.inl (by decide), ?_, by decide, ?_, ?_⟩
+    · intro e he
+      rw [hfilt] at he
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl | rfl | rfl <;> exact ⟨'c', by decide, by decide⟩
+    · intro e he
+      rw [hfilt] at he
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl | rfl | rfl <;> decide
+    · intro s hs
+      simp only [postRetirementLedger, mappedValidRetirement, List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl <;> decide
+  · intro s hs
+    simp only [mappedValidRetirement, List.mem_singleton] at hs
+    subst hs
+    refine ⟨by decide, ⟨⟨301, .blindHoldout, "camp-01"⟩, by decide, rfl⟩, ?_⟩
+    intro e he hseed
+    simp only [mappedValidRetirement, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl | rfl | rfl
+    · cases hseed
+    · cases hseed
+    · rfl
+    · cases hseed
+    · cases hseed
+
+def sampleAfterBlindRegistry : BlindArdaSpec.SeedContract.SeedRegistry :=
+  { BlindArdaSpec.SeedContract.sampleRegistry with
+    prior := [⟨101⟩, ⟨102⟩, ⟨201⟩, ⟨202⟩, ⟨301⟩] }
+
+theorem retire_compare_valid_step :
+    BlindArdaSpec.SeedContract.SeedRegistryStep
+        BlindArdaSpec.SeedContract.sampleRegistry
+        sampleAfterBlindRegistry
+        BlindArdaSpec.SeedContract.sampleAllocation ∧
+      ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+        f mappedValidRetirement = .admitted (postRetirementLedger mappedValidRetirement) := by
+  refine ⟨⟨rfl, rfl, BlindArdaSpec.SeedContract.witness_valid_seed_allocation,
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩,
+    fun _ hf => (hf.2 _ List.mem_cons_self _ _).mpr ⟨mappedValidRetirement_valid, rfl⟩⟩
+
+theorem retire_compare_already_retired_refused :
+    ¬ BlindArdaSpec.SeedContract.ValidAllocation
+        BlindArdaSpec.SeedContract.sampleRegistry
+        { BlindArdaSpec.SeedContract.sampleAllocation with exploratory := [⟨101⟩] } ∧
+      ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+        ∀ post, f mappedAlreadyRetiredRequest ≠ .admitted post :=
+  ⟨BlindArdaSpec.SeedContract.refute_prior_overlap, fun _ hf _ hok =>
+    validSeedRetirement_and_refusal_disjoint
+      ((hf.2 _ List.mem_cons_self _ _).mp hok).1
+      (.alreadyRetired (s := 101) (by decide) (by decide))⟩
+
+theorem retire_compare_empty_request_refused :
+    ¬ BlindArdaSpec.SeedContract.ValidAllocation
+        BlindArdaSpec.SeedContract.sampleRegistry
+        { BlindArdaSpec.SeedContract.sampleAllocation with exploratory := [], holdout := [] } ∧
+      ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+        ∀ post, f mappedEmptyRetirementRequest ≠ .admitted post :=
+  ⟨BlindArdaSpec.SeedContract.refute_empty_scheduled, fun _ hf _ hok =>
+    validSeedRetirement_and_refusal_disjoint
+      ((hf.2 _ List.mem_cons_self _ _).mp hok).1
+      (.emptyRetirementRequest rfl)⟩
+
+theorem retire_compare_duplicate_request_refused :
+    ¬ BlindArdaSpec.SeedContract.ValidAllocation
+        BlindArdaSpec.SeedContract.sampleRegistry
+        { BlindArdaSpec.SeedContract.sampleAllocation with exploratory := [⟨201⟩, ⟨201⟩] } ∧
+      ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+        ∀ post, f mappedDupRetirementRequest ≠ .admitted post :=
+  ⟨BlindArdaSpec.SeedContract.refute_duplicate_scheduled, fun _ hf _ hok =>
+    validSeedRetirement_and_refusal_disjoint
+      ((hf.2 _ List.mem_cons_self _ _).mp hok).1
+      (.duplicateRetirementRequest (s := 301) (by decide))⟩
+
+theorem retire_compare_non_holdout_separation :
+    (BlindArdaSpec.SeedContract.SeedRegistryStep
+        BlindArdaSpec.SeedContract.sampleRegistry
+        sampleAfterBlindRegistry
+        BlindArdaSpec.SeedContract.sampleAllocation ∧
+      ⟨201⟩ ∈ sampleAfterBlindRegistry.prior) ∧
+      ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+        ∀ post, f mappedExploratoryRetirementRequest ≠ .admitted post :=
+  ⟨⟨retire_compare_valid_step.1, by decide⟩, fun _ hf _ hok =>
+    validSeedRetirement_and_refusal_disjoint
+      ((hf.2 _ List.mem_cons_self _ _).mp hok).1
+      (.nonHoldoutSeed (e := ⟨201, .exploratory, "camp-01"⟩)
+        (by decide) (by decide) rfl (by decide))⟩
+
+end SeedRetirementComparison
 
 section PriorArtComparison
 
@@ -501,7 +621,7 @@ theorem cleanRoom_compare_non_framing_bang_allowed :
     BlindArdaSpec.StagingContract.AntiAnchoringTextClean
         "Target != arda. > [!NOTE] See ![plot](fig.png) for measured data." ∧
       HasExclamationFraming "Target != arda. > [!NOTE] See ![plot](fig.png) for measured data." = false :=
-  ⟨BlindArdaSpec.StagingContract.witness_non_framing_bang_syntax_allowed, by decide⟩
+  ⟨BlindArdaSpec.StagingContract.witness_non_framing_bang_syntax_allowed, by decide +kernel⟩
 
 theorem cleanRoom_compare_exclamation_framing_refused :
     ¬ BlindArdaSpec.StagingContract.ValidCleanRoomStage

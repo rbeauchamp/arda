@@ -30,6 +30,7 @@ deriving instance LeanIntent.HasCode for Arda.CampaignOutcomeProposal
 deriving instance LeanIntent.HasCode for Arda.SeedNamespace
 deriving instance LeanIntent.HasCode for Arda.SeedEntry
 deriving instance LeanIntent.HasCode for Arda.SeedLedger
+deriving instance LeanIntent.HasCode for Arda.SeedRetirementRequest
 deriving instance LeanIntent.HasCode for Arda.ComputeEntry
 deriving instance LeanIntent.HasCode for Arda.ComputeLedger
 deriving instance LeanIntent.HasCode for Arda.StageKind
@@ -39,6 +40,7 @@ deriving instance LeanIntent.HasCode for Arda.StagedArtifact
 deriving instance LeanIntent.HasCode for Arda.StagedManifest
 deriving instance LeanIntent.HasCode for Arda.HygieneViolation
 deriving instance LeanIntent.HasCode for Arda.SeedError
+deriving instance LeanIntent.HasCode for Arda.SeedRetireError
 deriving instance LeanIntent.HasCode for Arda.PriorArtError
 deriving instance LeanIntent.HasCode for Arda.OutcomeGovernanceError
 deriving instance LeanIntent.HasCode for Arda.OutcomeClaimError

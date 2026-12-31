@@ -13,6 +13,9 @@ open ArdaSpecification.Deliverables
 def validateSeedsRuns : Runs validateSeedsDeliverable where
   executable := `arda
 
+def retireHoldoutSeedsRuns : Runs retireHoldoutSeedsDeliverable where
+  executable := `arda
+
 def validatePriorArtRuns : Runs validatePriorArtDeliverable where
   executable := `arda
 

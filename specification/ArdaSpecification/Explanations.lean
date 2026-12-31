@@ -19,8 +19,8 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every ledger, decides_valid_seeds requires f ledger = CheckVerdict.admitted iff ValidSeedLedger ledger: entries is non-empty, every entry has non-blank origin text, all seeds across exploratory, blindHoldout, and sealedTarget namespaces are pairwise distinct (Nodup), no entry reuses a seed in retiredHoldoutSeeds, and every seed in previousRetiredHoldoutSeeds remains in retiredHoldoutSeeds."
-        rulesOut := "Admitting empty seed ledgers, blank seed origins, duplicate seeds within a namespace, cross-namespace seed collisions, reuse of permanently retired holdout seeds, or non-monotonic dropping of previously retired holdout seeds; or refusing a valid seed ledger."
+    [ { requires := "For every ledger, decides_valid_seeds requires f ledger = CheckVerdict.admitted iff ValidSeedLedger ledger: entries or retiredHoldoutSeeds is non-empty, every entry has non-blank origin text, all seeds across exploratory, blindHoldout, and sealedTarget namespaces are pairwise distinct (Nodup), no entry reuses a seed in retiredHoldoutSeeds, and every seed in previousRetiredHoldoutSeeds remains in retiredHoldoutSeeds."
+        rulesOut := "Admitting completely empty seed ledgers, blank seed origins, duplicate seeds within a namespace, cross-namespace seed collisions, reuse of permanently retired holdout seeds, or non-monotonic dropping of previously retired holdout seeds; or refusing a valid seed ledger (including retired-only ledgers after holdout retirement or prior-campaign retired holdout import)."
         allows := "Any total validator returning admitted on every valid seed ledger and refused on every invalid seed ledger."
         freedom := "Fixes acceptance uniquely on every SeedLedger." }
     , { requires := "For every ledger and refused verdict (primary, extras), refusal_sound requires SeedRefusal ledger primary and SeedRefusal ledger r for every r in extras."
@@ -28,9 +28,9 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
         allows := "Returning any non-empty list of holding SeedRefusal diagnostics when multiple defects hold simultaneously."
         freedom := "Choice of primary and extra SeedError diagnostics among holding defects on invalid ledgers (ValidateSeedsFreedom)." } ]
   vocab :=
-    [ { requires := "ValidSeedLedger holds iff entries is non-empty, every entry has non-blank origin text, seeds are pairwise distinct across all namespaces, no entry appears in retiredHoldoutSeeds, and previousRetiredHoldoutSeeds is a subset of retiredHoldoutSeeds."
-        rulesOut := "Empty ledgers, blank origins, duplicate or colliding seeds, retired holdout seed reuse, and non-monotonic holdout un-retirement."
-        allows := "Any non-empty disjoint seed partition over exploratory, blindHoldout, and sealedTarget with monotonically growing retiredHoldoutSeeds."
+    [ { requires := "ValidSeedLedger holds iff entries or retiredHoldoutSeeds is non-empty, every entry has non-blank origin text, seeds are pairwise distinct across all namespaces, no entry appears in retiredHoldoutSeeds, and previousRetiredHoldoutSeeds is a subset of retiredHoldoutSeeds."
+        rulesOut := "Completely empty ledgers, blank origins, duplicate or colliding seeds, retired holdout seed reuse, and non-monotonic holdout un-retirement."
+        allows := "Any non-empty disjoint seed partition over exploratory, blindHoldout, and sealedTarget (or retired-only ledger) with monotonically growing retiredHoldoutSeeds."
         freedom := "Predicate defining exact seed-ledger admissibility." }
     , { requires := "SeedRefusal holds of (ledger, err) iff err is one of the six closed SeedError constructors and its exact defect holds of ledger."
         rulesOut := "Unfounded seed refusal reasons."
@@ -73,6 +73,83 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
             rulesOut := "Silently un-retiring spent holdout seeds across campaigns."
             allows := "Refusing with retiredHoldoutDropped or another holding SeedRefusal."
             freedom := "Fixes monotonic holdout retirement across campaigns." }
+        settled := .unsettled } ]
+
+def retireHoldoutSeedsExplained : Explanation retireHoldoutSeedsRecord where
+  shape :=
+    { requires := "retireHoldoutSeeds is a total pure function from SeedRetirementRequest to AdmissionResult SeedRetireError SeedLedger."
+      rulesOut := "Subjects with side effects, partiality, or another signature."
+      allows := "Any total pure function of type SeedRetirementRequest -> AdmissionResult SeedRetireError SeedLedger."
+      freedom := "Fixes only the pure function signature." }
+  dom := []
+  props :=
+    [ { requires := "For every request req and ledger post, decides_valid_seed_retirement requires f req = AdmissionResult.admitted post iff ValidSeedRetirement req and post = postRetirementLedger req: toRetire is non-empty and duplicate-free, both preRetirementLedger req and postRetirementLedger req satisfy ValidSeedLedger, and every seed in toRetire is absent from retired and present in active strictly in namespace blindHoldout."
+        rulesOut := "Admitting empty or duplicate retirement requests, missing seeds, non-blindHoldout seeds, already-retired seeds, corrupt pre-retirement ledgers, invalid post-retirement ledgers, or returning a post-ledger other than postRetirementLedger req; or refusing a valid holdout retirement transition (including retiring the last remaining active holdout seed into a retired-only ledger)."
+        allows := "Any total validator returning admitted (postRetirementLedger req) on every valid holdout retirement request and refused on every invalid request."
+        freedom := "Fixes acceptance and emitted post-retirement SeedLedger uniquely on every SeedRetirementRequest." }
+    , { requires := "For every request req and refused verdict (primary, extras), refusal_sound requires SeedRetireRefusal req primary and SeedRetireRefusal req r for every r in extras."
+        rulesOut := "Fabricating a SeedRetireError whose defect does not hold of req, either as primary or in extras."
+        allows := "Returning any non-empty list of holding SeedRetireRefusal diagnostics when multiple defects hold simultaneously."
+        freedom := "Choice of primary and extra SeedRetireError diagnostics among holding defects on invalid requests (RetireHoldoutSeedsFreedom)." } ]
+  vocab :=
+    [ { requires := "ValidSeedRetirement holds iff toRetire is non-empty and Nodup, both pre- and post-retirement ledgers satisfy ValidSeedLedger, and every requested seed is an active blindHoldout seed not already retired."
+        rulesOut := "Empty/duplicate retirement requests, retiring missing/non-holdout/already-retired seeds, or retiring against an invalid seed ledger."
+        allows := "Any valid atomic transition of pre-allocated blindHoldout seeds into retiredHoldoutSeeds."
+        freedom := "Predicate defining exact holdout-retirement admissibility." }
+    , { requires := "SeedRetireRefusal holds of (req, err) iff err is one of the six closed SeedRetireError constructors (backed by seven closed refusal cases covering pre- and post-ledger SeedRefusal) and its exact defect holds of req."
+        rulesOut := "Unfounded retirement refusal reasons."
+        allows := "Any holding SeedRetireError constructor on an invalid request."
+        freedom := "Predicate defining grounded holdout-retirement refusal diagnostics." } ]
+  restatement := .unconfirmed
+  consequences :=
+    [ { consequence := ⟨"admitted retirement preserves monotonic holdout history and valid pre/post ledgers", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (post : SeedLedger),
+            f req = .admitted post →
+              ValidSeedLedger (preRetirementLedger req) ∧
+              ValidSeedLedger post ∧
+              req.toRetire ≠ [] ∧
+              req.toRetire.Nodup ∧
+              (∀ s ∈ req.retired, s ∈ post.retiredHoldoutSeeds) ∧
+              (∀ s ∈ req.toRetire, s ∈ post.retiredHoldoutSeeds) ∧
+              (∀ e ∈ post.entries, e.seed ∉ req.toRetire) ∧
+              (∀ e ∈ req.active, e.seed ∉ req.toRetire → e ∈ post.entries)⟩
+        holds := retireHoldoutSeeds_admitted_monotone_and_valid
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord admits only monotonic transitions over valid pre- and post-ledgers that remove retired seeds from active entries and preserve untouched entries."
+            rulesOut := "Dropping prior retired seeds, leaving retired seeds active, or corrupting unrelated active entries."
+            allows := "Admitting exact monotonic postRetirementLedger transitions."
+            freedom := "Fixes monotonic transition semantics on admission." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses retiring non-holdout seed", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (s : UInt64) (e : SeedEntry) (post : SeedLedger),
+            s ∈ req.toRetire → e ∈ req.active → e.seed = s →
+            e.seedNamespace ≠ .blindHoldout → f req ≠ .admitted post⟩
+        holds := retireHoldoutSeeds_refuses_non_holdout
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord refuses retiring any exploratory or sealedTarget seed."
+            rulesOut := "Marking exploratory or sealedTarget seeds retired."
+            allows := "Refusing with nonHoldoutSeed or another holding SeedRetireRefusal."
+            freedom := "Fixes strict blindHoldout-only retirement." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses retiring already-retired holdout seed", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (s : UInt64) (post : SeedLedger),
+            s ∈ req.toRetire → s ∈ req.retired → f req ≠ .admitted post⟩
+        holds := retireHoldoutSeeds_refuses_already_retired
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord refuses retiring any seed already listed in retired."
+            rulesOut := "Silently re-retiring previously spent holdout seeds."
+            allows := "Refusing with alreadyRetired or another holding SeedRetireRefusal."
+            freedom := "Fixes fail-closed double-retirement refusal." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses invalid pre-retirement seed ledger", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (err : SeedError) (post : SeedLedger),
+            SeedRefusal (preRetirementLedger req) err → f req ≠ .admitted post⟩
+        holds := retireHoldoutSeeds_refuses_invalid_pre_ledger
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord refuses retirement whenever preRetirementLedger req fails ValidSeedLedger."
+            rulesOut := "Hiding pre-existing ledger corruption (blank origins, duplicate seeds, cross-namespace collisions) during retirement."
+            allows := "Refusing with invalidSeedLedger or another holding SeedRetireRefusal."
+            freedom := "Fixes fail-closed pre-state ledger validation." }
         settled := .unsettled } ]
 
 def validatePriorArtExplained : Explanation validatePriorArtRecord where
@@ -310,20 +387,20 @@ def validateCleanRoomExplained : Explanation validateCleanRoomRecord where
       freedom := "Fixes only the pure function signature." }
   dom := []
   props :=
-    [ { requires := "For every manifest m, decides_valid_clean_room requires f m = CheckVerdict.admitted iff ValidCleanRoomManifest m: expectedFrozenArtifacts is non-empty; both expectedFrozenArtifacts and stagedArtifacts have duplicate-free safe canonical relative paths (splitting on '/' yields a non-empty list where every segment is non-empty, neither '.' nor '..', has no leading or trailing ASCII whitespace, and contains only printable ASCII 32..126 excluding '/', ':', and '\\'), canonical lowercase 64-hex SHA-256 digests, and stage-permitted ArtifactKinds (zero investigatorScratch anywhere, zero rawHoldoutPayload in publicHandoff) in exact 1:1 bijection with matching kind and SHA-256; zero staged artifacts contain machine-local path markers in content; narrativeDoc artifacts have zero exclamation framing (allowing !=, ![, and [!) and zero anti-anchoring markers; primaryEvidence artifacts have zero anti-anchoring markers; budgetCapMs > 0; computeLedger entries have non-blank unique runIds and non-blank evidenceRefs; itemizedDurationMs equals rawEvidenceTotalMs; and rawEvidenceTotalMs <= budgetCapMs."
-        rulesOut := "Empty frozen manifests, unsafe or duplicate paths, invalid or tampered SHA-256 digests, smuggled unmanifested or scratch artifacts, raw holdout payloads in public handoffs, omitted frozen artifacts, machine-local path leaks, narrative exclamation framing, embedded anti-anchoring framing in narrative or primary evidence, zero compute caps, blank or duplicate run IDs, unlinked compute entries, unitemized compute-ledger gaps, and budget overruns."
-        allows := "Any total validator admitting every clean-room staged manifest and refusing every violation."
+    [ { requires := "For every manifest m, decides_valid_clean_room requires f m = CheckVerdict.admitted iff ValidCleanRoomManifest m: expectedFrozenArtifacts is non-empty; both expectedFrozenArtifacts and stagedArtifacts have duplicate-free safe canonical relative paths (splitting on '/' yields a non-empty list where every segment is non-empty, neither '.' nor '..', has no leading or trailing ASCII whitespace, and contains only printable ASCII 32..126 excluding '/', ':', and '\\'), canonical lowercase 64-hex SHA-256 digests, and stage-permitted ArtifactKinds (zero investigatorScratch anywhere, zero rawHoldoutPayload in publicHandoff, permitting priorRefereeVerdict for unedited prior-round referee verdicts) in exact 1:1 bijection with matching kind and SHA-256; zero staged artifacts contain machine-local path markers or secret-leak markers in content; narrativeDoc artifacts have zero prose exclamation framing (ignoring !=, ![, [!, closed Markdown inline backtick spans, and closed fenced code blocks while failing closed on prose bangs and unclosed spans/fences) and zero anti-anchoring markers; primaryEvidence artifacts have zero anti-anchoring markers; budgetCapMs > 0; computeLedger entries have non-blank unique runIds and non-blank evidenceRefs; itemizedDurationMs equals rawEvidenceTotalMs; and rawEvidenceTotalMs <= budgetCapMs."
+        rulesOut := "Empty frozen manifests, unsafe or duplicate paths, invalid or tampered SHA-256 digests, smuggled unmanifested or scratch artifacts, raw holdout payloads in public handoffs, omitted frozen artifacts, machine-local path leaks, secret-leak markers, prose exclamation framing outside closed Markdown code spans/fences, embedded anti-anchoring framing in narrative or primary evidence, zero compute caps, blank or duplicate run IDs, unlinked compute entries, unitemized compute-ledger gaps, and budget overruns."
+        allows := "Any total validator admitting every clean-room staged manifest (including unedited priorRefereeVerdict files free of path/secret leaks and Markdown code spans containing '!') and refusing every violation."
         freedom := "Fixes acceptance uniquely on every StagedManifest." }
     , { requires := "For every manifest m and refused verdict (primary, extras), refusal_sound requires CleanRoomRefusal m primary and CleanRoomRefusal m r for every r in extras."
         rulesOut := "Fabricating a CleanRoomError whose defect does not hold of m."
         allows := "Returning any non-empty list of holding CleanRoomRefusal diagnostics when multiple defects hold simultaneously."
         freedom := "Choice of primary and extra CleanRoomError diagnostics among holding defects on invalid manifests (ValidateCleanRoomFreedom)." } ]
   vocab :=
-    [ { requires := "ValidCleanRoomManifest holds iff 1:1 frozen-artifact bijection, SHA-256 integrity, safe relative paths, stage-scoped artifact kinds, local-path and anti-anchoring/exclamation hygiene, and evidence-linked compute-ledger reconciliation and budget bounds all hold of m."
+    [ { requires := "ValidCleanRoomManifest holds iff 1:1 frozen-artifact bijection, SHA-256 integrity, safe relative paths, stage-scoped artifact kinds, local-path, secret-leak, and anti-anchoring/exclamation hygiene, and evidence-linked compute-ledger reconciliation and budget bounds all hold of m."
         rulesOut := "Incomplete, unmanifested, tampered, contaminated, anchoring, unreconciled, or over-budget clean-room packets."
         allows := "Every clean-room manifest satisfying all staging and compute invariants."
         freedom := "Predicate defining exact clean-room manifest admissibility." }
-    , { requires := "CleanRoomRefusal holds of (m, err) iff err is one of the twenty closed CleanRoomRefusal cases mapping to the nine CleanRoomError constructors (including eight HygieneViolation cases) and its exact defect holds of m."
+    , { requires := "CleanRoomRefusal holds of (m, err) iff err is one of the twenty-one closed CleanRoomRefusal cases mapping to the nine CleanRoomError constructors (including nine HygieneViolation cases) and its exact defect holds of m."
         rulesOut := "Unfounded clean-room refusal reasons."
         allows := "Any holding CleanRoomError on an invalid manifest."
         freedom := "Predicate defining grounded clean-room refusal diagnostics." } ]

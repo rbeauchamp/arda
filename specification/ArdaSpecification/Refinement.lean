@@ -105,6 +105,100 @@ theorem flatMap_eq_nil_iff {α β : Type} (f : α → List β) (xs : List α) :
     xs.flatMap f = [] ↔ ∀ x ∈ xs, f x = [] :=
   List.flatMap_eq_nil_iff
 
+theorem mem_duplicateElems_iff {α : Type} [DecidableEq α] (xs : List α) (y : α) :
+    y ∈ Arda.duplicateElems xs ↔ xs.count y ≥ 2 := by
+  induction xs with
+  | nil => simp [Arda.duplicateElems]
+  | cons a rest ih =>
+    unfold Arda.duplicateElems
+    dsimp only
+    cases hcond : (rest.contains a && !(Arda.duplicateElems rest).contains a) with
+    | true =>
+      simp only [↓reduceIte, List.mem_cons]
+      simp only [Bool.and_eq_true, List.contains_iff_mem, Bool.not_eq_true'] at hcond
+      by_cases hya : y = a
+      · subst hya
+        have hpos : 0 < rest.count y := List.count_pos_iff.mpr hcond.1
+        simp only [true_or, true_iff, List.count_cons_self]
+        omega
+      · rw [List.count_cons_of_ne (Ne.symm hya), ih]
+        simp [hya]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      by_cases hya : y = a
+      · subst hya
+        simp only [List.count_cons_self]
+        by_cases hm : y ∈ rest
+        · have htail : y ∈ Arda.duplicateElems rest :=
+            Classical.byContradiction fun hnt => by
+              have hc1 : rest.contains y = true := List.contains_iff_mem.mpr hm
+              have hc2 : (Arda.duplicateElems rest).contains y = false :=
+                Bool.eq_false_iff.mpr fun hc => hnt (List.contains_iff_mem.mp hc)
+              rw [hc1, hc2] at hcond
+              cases hcond
+          have hge := ih.mp htail
+          constructor <;> intro _ <;> omega
+        · have hz : rest.count y = 0 := List.count_eq_zero.mpr hm
+          rw [hz]
+          decide
+      · rw [List.count_cons_of_ne (Ne.symm hya)]
+
+theorem duplicateElems_nodup {α : Type} [DecidableEq α] (xs : List α) :
+    (Arda.duplicateElems xs).Nodup := by
+  induction xs with
+  | nil => simp [Arda.duplicateElems]
+  | cons a rest ih =>
+    unfold Arda.duplicateElems
+    dsimp only
+    cases hcond : (rest.contains a && !(Arda.duplicateElems rest).contains a) with
+    | true =>
+      simp only [↓reduceIte, List.nodup_cons]
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
+      refine ⟨?_, ih⟩
+      intro hm
+      rw [List.contains_iff_mem.mpr hm] at hcond
+      cases hcond.2
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact ih
+
+theorem duplicateElems_eq_nil_iff {α : Type} [DecidableEq α] (xs : List α) :
+    Arda.duplicateElems xs = [] ↔ xs.Nodup := by
+  rw [list_nodup_iff_count_le_one]
+  constructor
+  · intro h x
+    exact Classical.byContradiction fun hgt => by
+      have hmem : x ∈ Arda.duplicateElems xs := (mem_duplicateElems_iff xs x).mpr (by omega)
+      rw [h] at hmem
+      cases hmem
+  · intro h
+    cases hd : Arda.duplicateElems xs with
+    | nil => rfl
+    | cons x _ =>
+      have hge := (mem_duplicateElems_iff xs x).mp (hd ▸ List.mem_cons_self)
+      have hle := h x
+      omega
+
+theorem mem_uniqueElems_iff {α : Type} [DecidableEq α] (xs : List α) :
+    ∀ y, y ∈ Arda.uniqueElems xs ↔ y ∈ xs := by
+  induction xs with
+  | nil => intro y; simp [Arda.uniqueElems]
+  | cons a rest ih =>
+    intro y
+    unfold Arda.uniqueElems
+    dsimp only
+    cases hc : (Arda.uniqueElems rest).contains a with
+    | true =>
+      simp only [↓reduceIte, ih, List.mem_cons]
+      have ha : a ∈ rest := (ih a).mp (List.contains_iff_mem.mp hc)
+      constructor
+      · exact Or.inr
+      · rintro (rfl | h)
+        · exact ha
+        · exact h
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, ih]
+
 end SharedHelpers
 
 section SeedRefinement
@@ -173,9 +267,9 @@ theorem validateSeeds_meets : validateSeedsRecord.Meets Arda.Seed.validateSeeds 
     unfold Arda.Seed.validateSeeds ValidSeedLedger
     rw [verdictOfErrors_eq_admitted_iff]
     simp only [List.append_eq_nil_iff, filterMap_eq_nil_iff, collisionErrors_eq_nil_iff]
-    have h1 : (if ledger.entries.isEmpty = true then [SeedError.emptySeedLedger] else []) = [] ↔
-        ledger.entries ≠ [] := by
-      cases ledger.entries <;> simp
+    have h1 : (if (ledger.entries.isEmpty && ledger.retiredHoldoutSeeds.isEmpty) = true then [SeedError.emptySeedLedger] else []) = [] ↔
+        (ledger.entries ≠ [] ∨ ledger.retiredHoldoutSeeds ≠ []) := by
+      cases ledger.entries <;> cases ledger.retiredHoldoutSeeds <;> simp
     have h2 : (∀ e ∈ ledger.entries, (if hasNonWhitespace e.origin = true then none else some (SeedError.blankSeedOrigin e.seed)) = none) ↔
         ∀ e ∈ ledger.entries, HasNonWhitespace e.origin := by
       refine forall₂_congr fun e _ => ?_
@@ -200,7 +294,7 @@ theorem validateSeeds_meets : validateSeedsRecord.Meets Arda.Seed.validateSeeds 
     unfold Arda.Seed.validateSeeds at hres
     obtain ⟨hpm, hem⟩ := verdictOfErrors_refused_mem hres
     have hsound : ∀ err, err ∈
-        ((if ledger.entries.isEmpty then [SeedError.emptySeedLedger] else []) ++
+        ((if ledger.entries.isEmpty && ledger.retiredHoldoutSeeds.isEmpty then [SeedError.emptySeedLedger] else []) ++
          (ledger.entries.filterMap fun e => if hasNonWhitespace e.origin then none else some (.blankSeedOrigin e.seed)) ++
          Arda.Seed.collisionErrors ledger.entries ++
          (ledger.entries.filterMap fun e => if ledger.retiredHoldoutSeeds.contains e.seed then some (.retiredHoldoutReuse e.seed) else none) ++
@@ -211,8 +305,11 @@ theorem validateSeeds_meets : validateSeedsRecord.Meets Arda.Seed.validateSeeds 
       rcases herr with (((he | horig) | hcol) | hret) | hdrop
       · cases hle : ledger.entries with
         | nil =>
-          simp only [hle, List.isEmpty_nil, ↓reduceIte, List.mem_singleton] at he
-          subst he; exact .emptySeedLedger hle
+          cases hlr : ledger.retiredHoldoutSeeds with
+          | nil =>
+            simp only [hle, hlr, List.isEmpty_nil, Bool.and_self, ↓reduceIte, List.mem_singleton] at he
+            subst he; exact .emptySeedLedger hle hlr
+          | cons _ _ => simp [hle, hlr] at he
         | cons _ _ => simp [hle] at he
       · obtain ⟨e, hmem, hopt⟩ := List.mem_filterMap.mp horig
         split at hopt
@@ -245,6 +342,214 @@ theorem validateSeeds_fulfilled : validateSeedsRecord.Fulfilled Arda.Seed.valida
 theorem validateSeeds_refines :
     Refines validateSeedsRecord id (fun f => f = Arda.Seed.validateSeeds) := by
   intro f hf; subst hf; exact validateSeeds_fulfilled
+
+theorem preRetirementLedger_eq (req : SeedRetirementRequest) :
+    Arda.Seed.preRetirementLedger req = Records.preRetirementLedger req := rfl
+
+theorem postRetirementLedger_eq (req : SeedRetirementRequest) :
+    Arda.Seed.postRetirementLedger req = Records.postRetirementLedger req := rfl
+
+theorem retireHoldoutSeeds_meets :
+    retireHoldoutSeedsRecord.Meets Arda.Seed.retireHoldoutSeeds := by
+  refine ⟨(fun _ h => nomatch h), fun prop hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro req post
+    unfold Arda.Seed.retireHoldoutSeeds ValidSeedRetirement
+    rw [admissionOfErrors_eq_admitted_iff, postRetirementLedger_eq]
+    simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, duplicateElems_eq_nil_iff,
+      flatMap_eq_nil_iff]
+    constructor
+    · rintro ⟨⟨⟨⟨⟨hemp, hnodup⟩, hreq⟩, hpre⟩, hpost⟩, hpostEq⟩
+      have hne : req.toRetire ≠ [] := by
+        cases htr : req.toRetire with
+        | nil => simp [htr] at hemp
+        | cons _ _ => simp
+      have hmemReq : ∀ s ∈ req.toRetire,
+          s ∉ req.retired ∧ (∃ e ∈ req.active, e.seed = s) ∧
+          (∀ e ∈ req.active, e.seed = s → e.seedNamespace = .blindHoldout) := by
+        intro s hs
+        have hsu := hreq s ((mem_uniqueElems_iff req.toRetire s).mpr hs)
+        cases hret : req.retired.contains s with
+        | true =>
+          rw [hret] at hsu; simp at hsu
+        | false =>
+          have hnotRet : s ∉ req.retired := fun hm => by rw [List.contains_iff_mem.mpr hm] at hret; cases hret
+          rw [hret] at hsu
+          simp only [Bool.false_eq_true, ↓reduceIte] at hsu
+          cases hfilt : req.active.filter (·.seed == s) with
+          | nil => simp [hfilt] at hsu
+          | cons e0 rest =>
+            simp only [hfilt, filterMap_eq_nil_iff] at hsu
+            have he0Mem : e0 ∈ req.active.filter (·.seed == s) := hfilt ▸ List.mem_cons_self
+            obtain ⟨he0Act, he0Seed⟩ := List.mem_filter.mp he0Mem
+            refine ⟨hnotRet, ⟨e0, he0Act, beq_iff_eq.mp he0Seed⟩, fun e he hseed => ?_⟩
+            have heFilt : e ∈ e0 :: rest := hfilt ▸ List.mem_filter.mpr ⟨he, beq_iff_eq.mpr hseed⟩
+            have hcheck := hsu e heFilt
+            cases hns : e.seedNamespace with
+            | blindHoldout => rfl
+            | exploratory => simp [hns] at hcheck
+            | sealedTarget => simp [hns] at hcheck
+      have hactNe : req.active ≠ [] := by
+        cases htr : req.toRetire with
+        | nil => exact absurd htr hne
+        | cons s0 _ =>
+          obtain ⟨_, ⟨e0, he0Act, _⟩, _⟩ := hmemReq s0 (htr ▸ List.mem_cons_self)
+          intro hnil; rw [hnil] at he0Act; cases he0Act
+      have hpreValid : ValidSeedLedger (Records.preRetirementLedger req) := by
+        have hactNotEmp : req.active.isEmpty = false := by
+          cases ha : req.active with
+          | nil => exact absurd ha hactNe
+          | cons _ _ => rfl
+        simp only [hactNotEmp, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+          preRetirementLedger_eq] at hpre
+        cases hv : Arda.Seed.validateSeeds (Records.preRetirementLedger req) with
+        | admitted => exact (validateSeeds_meets.2 _ List.mem_cons_self _).mp hv
+        | refused e es => rw [hv] at hpre; cases hpre
+      have hpostValid : ValidSeedLedger (Records.postRetirementLedger req) := by
+        have htrNotEmp : req.toRetire.isEmpty = false := by
+          cases htr : req.toRetire with
+          | nil => exact absurd htr hne
+          | cons _ _ => rfl
+        simp only [htrNotEmp, Bool.false_eq_true, ↓reduceIte] at hpost
+        cases hv : Arda.Seed.validateSeeds (Records.postRetirementLedger req) with
+        | admitted => exact (validateSeeds_meets.2 _ List.mem_cons_self _).mp hv
+        | refused e es => rw [hv] at hpost; cases hpost
+      exact ⟨⟨hne, hnodup, hpreValid, hpostValid, hmemReq⟩, hpostEq⟩
+    · rintro ⟨⟨hne, hnodup, hpreValid, hpostValid, hmemReq⟩, hpostEq⟩
+      have htrNotEmp : req.toRetire.isEmpty = false := by
+        cases htr : req.toRetire with
+        | nil => exact absurd htr hne
+        | cons _ _ => rfl
+      refine ⟨⟨⟨⟨⟨?_, hnodup⟩, ?_⟩, ?_⟩, ?_⟩, hpostEq⟩
+      · simp [htrNotEmp]
+      · intro s hsU
+        have hs : s ∈ req.toRetire := (mem_uniqueElems_iff req.toRetire s).mp hsU
+        obtain ⟨hnotRet, ⟨e0, he0Act, he0Seed⟩, hallNs⟩ := hmemReq s hs
+        have hretF : req.retired.contains s = false :=
+          Bool.eq_false_iff.mpr fun hc => hnotRet (List.contains_iff_mem.mp hc)
+        rw [hretF]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        have he0Filt : e0 ∈ req.active.filter (·.seed == s) :=
+          List.mem_filter.mpr ⟨he0Act, beq_iff_eq.mpr he0Seed⟩
+        cases hfilt : req.active.filter (·.seed == s) with
+        | nil => rw [hfilt] at he0Filt; cases he0Filt
+        | cons e1 rest =>
+          rw [filterMap_eq_nil_iff]
+          intro e he
+          have heOrig : e ∈ req.active.filter (·.seed == s) := hfilt ▸ he
+          obtain ⟨heAct, heSeed⟩ := List.mem_filter.mp heOrig
+          have hns := hallNs e heAct (beq_iff_eq.mp heSeed)
+          simp [hns]
+      · rw [preRetirementLedger_eq]
+        have hv : Arda.Seed.validateSeeds (Records.preRetirementLedger req) = .admitted :=
+          (validateSeeds_meets.2 _ List.mem_cons_self _).mpr hpreValid
+        cases (req.active.isEmpty && req.retired.isEmpty) <;> simp [hv]
+      · have hv : Arda.Seed.validateSeeds (Records.postRetirementLedger req) = .admitted :=
+          (validateSeeds_meets.2 _ List.mem_cons_self _).mpr hpostValid
+        simp [htrNotEmp, hv]
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro req primary extras hres
+    unfold Arda.Seed.retireHoldoutSeeds at hres
+    obtain ⟨hpm, hem⟩ := admissionOfErrors_refused_mem hres
+    have hsound : ∀ err, err ∈
+        ((if req.toRetire.isEmpty then [SeedRetireError.emptyRetirementRequest] else []) ++
+         ((Arda.duplicateElems req.toRetire).map SeedRetireError.duplicateRetirementRequest) ++
+         ((Arda.uniqueElems req.toRetire).flatMap fun s =>
+           if req.retired.contains s then [SeedRetireError.alreadyRetired s]
+           else
+             match req.active.filter (·.seed == s) with
+             | [] => [SeedRetireError.seedNotFound s]
+             | matched =>
+               matched.filterMap fun e =>
+                 if e.seedNamespace == .blindHoldout then none
+                 else some (SeedRetireError.nonHoldoutSeed s e.seedNamespace)) ++
+         (if req.active.isEmpty && req.retired.isEmpty then []
+          else
+            match Arda.Seed.validateSeeds (Arda.Seed.preRetirementLedger req) with
+            | .admitted => []
+            | .refused e es => (e :: es).map SeedRetireError.invalidSeedLedger) ++
+         (if req.toRetire.isEmpty then []
+          else
+            match Arda.Seed.validateSeeds (Arda.Seed.postRetirementLedger req) with
+            | .admitted => []
+            | .refused e es => (e :: es).map SeedRetireError.invalidSeedLedger)) →
+        SeedRetireRefusal req err := by
+      intro err herr
+      simp only [List.mem_append] at herr
+      rcases herr with (((he | hdup) | hreq) | hpre) | hpost
+      · split at he
+        · next hemp =>
+          rw [List.mem_singleton.mp he]
+          exact .emptyRetirementRequest (List.isEmpty_iff.mp hemp)
+        · cases he
+      · obtain ⟨s, hsMem, rfl⟩ := List.mem_map.mp hdup
+        exact .duplicateRetirementRequest ((mem_duplicateElems_iff _ _).mp hsMem)
+      · obtain ⟨s, hsU, hsErr⟩ := List.mem_flatMap.mp hreq
+        have hs : s ∈ req.toRetire := (mem_uniqueElems_iff req.toRetire s).mp hsU
+        cases hret : req.retired.contains s with
+        | true =>
+          rw [hret] at hsErr
+          simp only [↓reduceIte, List.mem_singleton] at hsErr
+          subst hsErr
+          exact .alreadyRetired hs (List.contains_iff_mem.mp hret)
+        | false =>
+          rw [hret] at hsErr
+          simp only [Bool.false_eq_true, ↓reduceIte] at hsErr
+          cases hfilt : req.active.filter (·.seed == s) with
+          | nil =>
+            rw [hfilt] at hsErr
+            rw [List.mem_singleton.mp hsErr]
+            refine .seedNotFound hs fun e heAct hseed => ?_
+            have hmem : e ∈ req.active.filter (·.seed == s) :=
+              List.mem_filter.mpr ⟨heAct, beq_iff_eq.mpr hseed⟩
+            rw [hfilt] at hmem; cases hmem
+          | cons e0 rest =>
+            rw [hfilt] at hsErr
+            obtain ⟨e, heMem, hopt⟩ := List.mem_filterMap.mp hsErr
+            have heOrig : e ∈ req.active.filter (·.seed == s) := hfilt ▸ heMem
+            obtain ⟨heAct, heSeed⟩ := List.mem_filter.mp heOrig
+            split at hopt
+            · cases hopt
+            · next hns =>
+              cases hopt
+              exact .nonHoldoutSeed hs heAct (beq_iff_eq.mp heSeed)
+                (fun h => hns (beq_iff_eq.mpr h))
+      · split at hpre
+        · cases hpre
+        · rw [preRetirementLedger_eq] at hpre
+          cases hv : Arda.Seed.validateSeeds (Records.preRetirementLedger req) with
+          | admitted => rw [hv] at hpre; cases hpre
+          | refused e es =>
+            rw [hv] at hpre
+            obtain ⟨se, hseMem, rfl⟩ := List.mem_map.mp hpre
+            have ⟨hpRef, heRef⟩ :=
+              validateSeeds_meets.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) _ e es hv
+            rcases List.mem_cons.mp hseMem with rfl | hrest
+            · exact .invalidPreSeedLedger hpRef
+            · exact .invalidPreSeedLedger (heRef se hrest)
+      · split at hpost
+        · cases hpost
+        · rw [postRetirementLedger_eq] at hpost
+          cases hv : Arda.Seed.validateSeeds (Records.postRetirementLedger req) with
+          | admitted => rw [hv] at hpost; cases hpost
+          | refused e es =>
+            rw [hv] at hpost
+            obtain ⟨se, hseMem, rfl⟩ := List.mem_map.mp hpost
+            have ⟨hpRef, heRef⟩ :=
+              validateSeeds_meets.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) _ e es hv
+            rcases List.mem_cons.mp hseMem with rfl | hrest
+            · exact .invalidPostSeedLedger hpRef
+            · exact .invalidPostSeedLedger (heRef se hrest)
+    exact ⟨hsound primary hpm, fun r hr => hsound r (hem r hr)⟩
+  exact nomatch hp
+
+theorem retireHoldoutSeeds_fulfilled :
+    retireHoldoutSeedsRecord.Fulfilled Arda.Seed.retireHoldoutSeeds :=
+  fun _ => retireHoldoutSeeds_meets.2
+
+theorem retireHoldoutSeeds_refines :
+    Refines retireHoldoutSeedsRecord id (fun f => f = Arda.Seed.retireHoldoutSeeds) := by
+  intro f hf; subst hf; exact retireHoldoutSeeds_fulfilled
 
 end SeedRefinement
 
@@ -1342,6 +1647,9 @@ section CleanRoomRefinement
 theorem hygiene_localPathMarkers_eq :
     Arda.Hygiene.localPathMarkers = Records.localPathMarkers := rfl
 
+theorem hygiene_secretLeakMarkers_eq :
+    Arda.Hygiene.secretLeakMarkers = Records.secretLeakMarkers := rfl
+
 theorem hygiene_antiAnchoringMarkers_eq :
     Arda.Hygiene.antiAnchoringMarkers = Records.antiAnchoringMarkers := rfl
 
@@ -1403,35 +1711,148 @@ theorem hygiene_isAllowedArtifactKind_iff (sk : StageKind) (ak : ArtifactKind) :
     Arda.Hygiene.isAllowedArtifactKind sk ak = true ↔ AllowedArtifactKind sk ak := by
   cases sk <;> cases ak <;> simp [Arda.Hygiene.isAllowedArtifactKind, AllowedArtifactKind]
 
-theorem hygiene_hasExclamationFramingAux_eq (prev : Option Char) (cs : List Char) :
-    Arda.Hygiene.hasExclamationFramingAux prev cs = Records.hasExclamationFramingAux prev cs := by
-  induction cs generalizing prev with
+theorem hygiene_countLeadingChar_eq (ch : Char) (cs : List Char) :
+    Arda.Hygiene.countLeadingChar ch cs = Records.countLeadingChar ch cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Arda.Hygiene.countLeadingChar, Records.countLeadingChar, ih]
+
+theorem hygiene_lineHasNoBacktick_eq (cs : List Char) :
+    Arda.Hygiene.lineHasNoBacktick cs = Records.lineHasNoBacktick cs := by
+  induction cs with
   | nil => rfl
   | cons c rest ih =>
-    by_cases hbang : c = '!'
-    · subst hbang
-      unfold Arda.Hygiene.hasExclamationFramingAux Records.hasExclamationFramingAux
-      simp only [ih]
-      rfl
-    · have h1 : Arda.Hygiene.hasExclamationFramingAux prev (c :: rest) =
-          Arda.Hygiene.hasExclamationFramingAux (some c) rest := by
-        conv => lhs; unfold Arda.Hygiene.hasExclamationFramingAux
-        split <;> rename_i heq
-        · cases heq
-        · exfalso; exact hbang (List.cons.inj heq).1
-        · cases heq; rfl
-      have h2 : Records.hasExclamationFramingAux prev (c :: rest) =
-          Records.hasExclamationFramingAux (some c) rest := by
-        conv => lhs; unfold Records.hasExclamationFramingAux
-        split <;> rename_i heq
-        · cases heq
-        · exfalso; exact hbang (List.cons.inj heq).1
-        · cases heq; rfl
-      rw [h1, h2, ih]
+    by_cases h1 : c = '\n'
+    · subst h1; rfl
+    · by_cases h2 : c = '`'
+      · subst h2; rfl
+      · simp [Arda.Hygiene.lineHasNoBacktick, Records.lineHasNoBacktick, ih]
+
+theorem hygiene_dropToNextLine_eq (cs : List Char) :
+    Arda.Hygiene.dropToNextLine cs = Records.dropToNextLine cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Arda.Hygiene.dropToNextLine, Records.dropToNextLine, ih]
+
+theorem hygiene_isBlankLineRest_eq (cs : List Char) :
+    Arda.Hygiene.isBlankLineRest cs = Records.isBlankLineRest cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Arda.Hygiene.isBlankLineRest, Records.isBlankLineRest, ih]
+
+theorem hygiene_startsWithBlankLine_eq (cs : List Char) :
+    Arda.Hygiene.startsWithBlankLine cs = Records.startsWithBlankLine cs := by
+  cases cs with
+  | nil => rfl
+  | cons c rest =>
+    by_cases h1 : c = '\n'
+    · subst h1; simp [Arda.Hygiene.startsWithBlankLine, Records.startsWithBlankLine, hygiene_isBlankLineRest_eq]
+    · by_cases h2 : c = '\r'
+      · subst h2
+        cases rest with
+        | nil => rfl
+        | cons c2 rest2 =>
+          by_cases h3 : c2 = '\n'
+          · subst h3; simp [Arda.Hygiene.startsWithBlankLine, Records.startsWithBlankLine, hygiene_isBlankLineRest_eq]
+          · simp [Arda.Hygiene.startsWithBlankLine, Records.startsWithBlankLine, h3]
+      · simp [Arda.Hygiene.startsWithBlankLine, Records.startsWithBlankLine, h1, h2]
+
+theorem hygiene_skipIndent_eq (cs : List Char) :
+    Arda.Hygiene.skipIndent cs = Records.skipIndent cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Arda.Hygiene.skipIndent, Records.skipIndent, ih]
+
+theorem hygiene_findClosingBackticks_eq (fuel n : Nat) (cs : List Char) :
+    Arda.Hygiene.findClosingBackticks fuel n cs = Records.findClosingBackticks fuel n cs := by
+  induction fuel generalizing cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp [Arda.Hygiene.findClosingBackticks, Records.findClosingBackticks,
+        hygiene_countLeadingChar_eq, hygiene_startsWithBlankLine_eq, ih]
+
+theorem hygiene_findClosingFence_eq (fuel : Nat) (ch : Char) (minLen : Nat) (cs : List Char) :
+    Arda.Hygiene.findClosingFence fuel ch minLen cs = Records.findClosingFence fuel ch minLen cs := by
+  induction fuel generalizing cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp only [Arda.Hygiene.findClosingFence, Records.findClosingFence,
+        hygiene_skipIndent_eq, hygiene_countLeadingChar_eq,
+        hygiene_isBlankLineRest_eq, hygiene_dropToNextLine_eq]
+      split
+      · cases Records.isBlankLineRest (Records.countLeadingChar ch (Records.skipIndent (c :: rest))).2 with
+        | some _ => rfl
+        | none =>
+          cases Records.dropToNextLine (Records.countLeadingChar ch (Records.skipIndent (c :: rest))).2 with
+          | some nextLine => exact ih nextLine
+          | none => rfl
+      · cases Records.dropToNextLine (c :: rest) with
+        | some nextLine => exact ih nextLine
+        | none => rfl
+
+theorem hygiene_hasExclamationFramingAux_eq (fuel : Nat) (atLineStart : Bool)
+    (prev : Option Char) (cs : List Char) :
+    Arda.Hygiene.hasExclamationFramingAux fuel atLineStart prev cs =
+      Records.hasExclamationFramingAux fuel atLineStart prev cs := by
+  induction fuel generalizing atLineStart prev cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp only [Arda.Hygiene.hasExclamationFramingAux, Records.hasExclamationFramingAux,
+        hygiene_countLeadingChar_eq, hygiene_lineHasNoBacktick_eq, hygiene_dropToNextLine_eq,
+        hygiene_findClosingFence_eq, hygiene_findClosingBackticks_eq]
+      split
+      · exact ih _ _ _
+      · split
+        · exact ih _ _ _
+        · split
+          · split
+            · cases Records.dropToNextLine (Records.countLeadingChar '`' rest).2 with
+              | none => exact ih _ _ _
+              | some body =>
+                dsimp only
+                cases Records.findClosingFence body.length '`'
+                    ((Records.countLeadingChar '`' rest).1 + 1) body with
+                | none => exact ih _ _ _
+                | some afterFence => exact ih _ _ _
+            · cases Records.findClosingBackticks (Records.countLeadingChar '`' rest).2.length
+                  ((Records.countLeadingChar '`' rest).1 + 1) (Records.countLeadingChar '`' rest).2 with
+              | none => exact ih _ _ _
+              | some afterSpan => exact ih _ _ _
+          · split
+            · split
+              · cases Records.dropToNextLine (Records.countLeadingChar '~' rest).2 with
+                | none => exact ih _ _ _
+                | some body =>
+                  dsimp only
+                  cases Records.findClosingFence body.length '~'
+                      ((Records.countLeadingChar '~' rest).1 + 1) body with
+                  | none => exact ih _ _ _
+                  | some afterFence => exact ih _ _ _
+              · exact ih _ _ _
+            · split
+              · rw [ih]
+                cases rest with
+                | nil => rfl
+                | cons d _ =>
+                  by_cases h1 : d = '='
+                  · subst h1; rfl
+                  · by_cases h2 : d = '['
+                    · subst h2; rfl
+                    · simp [h1, h2]
+              · exact ih _ _ _
 
 theorem hygiene_hasExclamationFraming_eq (s : String) :
     Arda.Hygiene.hasExclamationFraming s = Records.HasExclamationFraming s :=
-  hygiene_hasExclamationFramingAux_eq none s.toList
+  hygiene_hasExclamationFramingAux_eq s.toList.length true none s.toList
 
 theorem hygiene_itemizedDurationMs_eq (es : List ComputeEntry) :
     Arda.Hygiene.itemizedDurationMs es = Records.itemizedDurationMs es := by
@@ -1445,10 +1866,10 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
   · intro m
     unfold Arda.Hygiene.validateCleanRoom ValidCleanRoomManifest
     rw [verdictOfErrors_eq_admitted_iff]
-    simp only [List.append_eq_nil_iff, count_dup_filterMap_eq_nil_iff]
+    simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, duplicateElems_eq_nil_iff]
     simp only [flatMap_eq_nil_iff, filterMap_eq_nil_iff, List.append_eq_nil_iff,
       hygiene_itemizedDurationMs_eq, hygiene_hasExclamationFraming_eq,
-      hygiene_localPathMarkers_eq, hygiene_antiAnchoringMarkers_eq]
+      hygiene_localPathMarkers_eq, hygiene_secretLeakMarkers_eq, hygiene_antiAnchoringMarkers_eq]
     have hemp : (if m.expectedFrozenArtifacts.isEmpty = true then [CleanRoomError.emptyExpectedFrozenArtifacts] else []) = [] ↔
         m.expectedFrozenArtifacts ≠ [] := by
       cases m.expectedFrozenArtifacts <;> simp
@@ -1470,12 +1891,14 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
       cases Arda.Hygiene.isSafeRelativePath f.path <;> cases isSha256Hex f.expectedSha256 <;>
         cases Arda.Hygiene.isAllowedArtifactKind m.stageKind f.kind <;> simp
     have hstg : (∀ a ∈ m.stagedArtifacts,
-        ((((((if Arda.Hygiene.isSafeRelativePath a.path = true then [] else [CleanRoomError.hygieneViolation (.unsafeArtifactPath a.path)]) = [] ∧
+        (((((((if Arda.Hygiene.isSafeRelativePath a.path = true then [] else [CleanRoomError.hygieneViolation (.unsafeArtifactPath a.path)]) = [] ∧
           (if isSha256Hex a.contentSha256 = true then [] else [CleanRoomError.invalidArtifactSha256 a.path]) = []) ∧
           (if Arda.Hygiene.isAllowedArtifactKind m.stageKind a.kind = true then [] else [CleanRoomError.hygieneViolation (.forbiddenArtifactKind a.path a.kind)]) = []) ∧
           (if (m.expectedFrozenArtifacts.map (·.path)).contains a.path = true then [] else [CleanRoomError.hygieneViolation (.unmanifestedStagedArtifact a.path)]) = []) ∧
           (∀ mk ∈ Records.localPathMarkers,
             (if Arda.Hygiene.containsMarkerCI mk a.content = true then some (CleanRoomError.hygieneViolation (.localPathLeak a.path mk)) else none) = none)) ∧
+          (∀ mk ∈ Records.secretLeakMarkers,
+            (if Arda.Hygiene.containsMarkerCI mk a.content = true then some (CleanRoomError.hygieneViolation (.secretLeak a.path mk)) else none) = none)) ∧
           (if (a.kind == ArtifactKind.narrativeDoc && HasExclamationFraming a.content) = true then
             [CleanRoomError.hygieneViolation (.exclamationFraming a.path)] else []) = []) ∧
           (if (a.kind == ArtifactKind.narrativeDoc || a.kind == ArtifactKind.primaryEvidence) = true then
@@ -1486,6 +1909,7 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
           SafeRelativePath a.path ∧ IsSha256Hex a.contentSha256 ∧
           AllowedArtifactKind m.stageKind a.kind ∧ a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
           (∀ mk ∈ Records.localPathMarkers, ¬ ContainsMarker mk a.content) ∧
+          (∀ mk ∈ Records.secretLeakMarkers, ¬ ContainsMarker mk a.content) ∧
           (a.kind = .narrativeDoc → HasExclamationFraming a.content = false ∧
             ∀ mk ∈ Records.antiAnchoringMarkers, ¬ ContainsMarker mk a.content) ∧
           (a.kind = .primaryEvidence → ∀ mk ∈ Records.antiAnchoringMarkers, ¬ ContainsMarker mk a.content) := by
@@ -1507,13 +1931,18 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
           ∀ mk ∈ Records.localPathMarkers, ¬ ContainsMarker mk a.content := by
         refine forall₂_congr fun mk _ => ?_
         rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI mk a.content <;> simp
+      have h6 : (∀ mk ∈ Records.secretLeakMarkers,
+          (if Arda.Hygiene.containsMarkerCI mk a.content = true then some (CleanRoomError.hygieneViolation (.secretLeak a.path mk)) else none) = none) ↔
+          ∀ mk ∈ Records.secretLeakMarkers, ¬ ContainsMarker mk a.content := by
+        refine forall₂_congr fun mk _ => ?_
+        rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI mk a.content <;> simp
       have hanch : (Records.antiAnchoringMarkers.filterMap fun mk =>
           if Arda.Hygiene.containsMarkerCI mk a.content = true then some (CleanRoomError.hygieneViolation (.embeddedAntiAnchoring a.path mk)) else none) = [] ↔
           ∀ mk ∈ Records.antiAnchoringMarkers, ¬ ContainsMarker mk a.content := by
         rw [filterMap_eq_nil_iff]
         refine forall₂_congr fun mk _ => ?_
         rw [← hygiene_containsMarkerCI_iff]; cases Arda.Hygiene.containsMarkerCI mk a.content <;> simp
-      rw [h1, h2, h3, h4, h5]
+      rw [h1, h2, h3, h4, h5, h6]
       cases a.kind with
       | narrativeDoc =>
         simp only [beq_self_eq_true, Bool.true_and, Bool.true_or, ↓reduceIte, true_implies,
@@ -1522,7 +1951,7 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
         cases HasExclamationFraming a.content <;> simp [and_assoc]
       | primaryEvidence =>
         simp [hanch, and_assoc]
-      | sourceCode | manifestFile | rawHoldoutPayload | investigatorScratch =>
+      | sourceCode | manifestFile | priorRefereeVerdict | rawHoldoutPayload | investigatorScratch =>
         simp [and_assoc]
     have hmatch : (∀ f ∈ m.expectedFrozenArtifacts, ∀ a ∈ m.stagedArtifacts,
         (if (f.path == a.path && (a.kind != f.kind || a.contentSha256 != f.expectedSha256)) = true then
@@ -1561,10 +1990,8 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
     obtain ⟨hpm, hem⟩ := verdictOfErrors_refused_mem hres
     have hsound : ∀ err, err ∈
         ((if m.expectedFrozenArtifacts.isEmpty then [CleanRoomError.emptyExpectedFrozenArtifacts] else []) ++
-         ((m.expectedFrozenArtifacts.map (·.path)).filterMap fun p =>
-           if (m.expectedFrozenArtifacts.map (·.path)).count p ≥ 2 then some (.duplicateArtifactPath p) else none) ++
-         ((m.stagedArtifacts.map (·.path)).filterMap fun p =>
-           if (m.stagedArtifacts.map (·.path)).count p ≥ 2 then some (.duplicateArtifactPath p) else none) ++
+         ((Arda.duplicateElems (m.expectedFrozenArtifacts.map (·.path))).map CleanRoomError.duplicateArtifactPath) ++
+         ((Arda.duplicateElems (m.stagedArtifacts.map (·.path))).map CleanRoomError.duplicateArtifactPath) ++
          (m.expectedFrozenArtifacts.flatMap fun f =>
            (if Arda.Hygiene.isSafeRelativePath f.path then [] else [.hygieneViolation (.unsafeArtifactPath f.path)]) ++
            (if isSha256Hex f.expectedSha256 then [] else [.invalidArtifactSha256 f.path]) ++
@@ -1577,6 +2004,8 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
            (if (m.expectedFrozenArtifacts.map (·.path)).contains a.path then [] else [.hygieneViolation (.unmanifestedStagedArtifact a.path)]) ++
            (Arda.Hygiene.localPathMarkers.filterMap fun mk =>
              if Arda.Hygiene.containsMarkerCI mk a.content then some (.hygieneViolation (.localPathLeak a.path mk)) else none) ++
+           (Arda.Hygiene.secretLeakMarkers.filterMap fun mk =>
+             if Arda.Hygiene.containsMarkerCI mk a.content then some (.hygieneViolation (.secretLeak a.path mk)) else none) ++
            (if a.kind == .narrativeDoc && Arda.Hygiene.hasExclamationFraming a.content then
              [.hygieneViolation (.exclamationFraming a.path)] else []) ++
            (if a.kind == .narrativeDoc || a.kind == .primaryEvidence then
@@ -1590,8 +2019,7 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
          (if m.computeLedger.budgetCapMs == 0 then [.zeroBudgetCap] else []) ++
          (m.computeLedger.entries.filterMap fun e =>
            if hasNonWhitespace e.runId && hasNonWhitespace e.evidenceRef then none else some (.blankComputeField e.runId)) ++
-         ((m.computeLedger.entries.map (·.runId)).filterMap fun rid =>
-           if (m.computeLedger.entries.map (·.runId)).count rid ≥ 2 then some (.duplicateComputeRunId rid) else none) ++
+         ((Arda.duplicateElems (m.computeLedger.entries.map (·.runId))).map CleanRoomError.duplicateComputeRunId) ++
          (if Arda.Hygiene.itemizedDurationMs m.computeLedger.entries == m.computeLedger.rawEvidenceTotalMs then []
            else [.computeLedgerMismatch (Arda.Hygiene.itemizedDurationMs m.computeLedger.entries) m.computeLedger.rawEvidenceTotalMs]) ++
          (if m.computeLedger.rawEvidenceTotalMs > m.computeLedger.budgetCapMs then
@@ -1605,14 +2033,10 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
           rw [List.mem_singleton.mp he]
           exact .emptyExpectedFrozenArtifacts (List.isEmpty_iff.mp hemp)
         · cases he
-      · obtain ⟨p, _, hopt⟩ := List.mem_filterMap.mp hde
-        split at hopt
-        · next hge => cases hopt; exact .duplicateExpectedArtifactPath hge
-        · cases hopt
-      · obtain ⟨p, _, hopt⟩ := List.mem_filterMap.mp hds
-        split at hopt
-        · next hge => cases hopt; exact .duplicateStagedArtifactPath hge
-        · cases hopt
+      · obtain ⟨p, hpMem, rfl⟩ := List.mem_map.mp hde
+        exact .duplicateExpectedArtifactPath ((mem_duplicateElems_iff _ _).mp hpMem)
+      · obtain ⟨p, hpMem, rfl⟩ := List.mem_map.mp hds
+        exact .duplicateStagedArtifactPath ((mem_duplicateElems_iff _ _).mp hpMem)
       · obtain ⟨f, hf, hfe⟩ := List.mem_flatMap.mp hexp
         simp only [List.mem_append] at hfe
         rcases hfe with ((h1 | h2) | h3) | h4
@@ -1638,7 +2062,7 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
             exact .missingFrozenArtifact hf (fun h => hnf (List.contains_iff_mem.mpr h))
       · obtain ⟨a, ha, hae⟩ := List.mem_flatMap.mp hstg
         simp only [List.mem_append] at hae
-        rcases hae with (((((h1 | h2) | h3) | h4) | h5) | h6) | h7
+        rcases hae with ((((((h1 | h2) | h3) | h4) | h5) | h5s) | h6) | h7
         · split at h1
           · cases h1
           · next hnf =>
@@ -1664,6 +2088,12 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
           · next hit =>
             cases hopt
             exact .localPathLeak ha hmk ((hygiene_containsMarkerCI_iff _ _).mp hit)
+          · cases hopt
+        · obtain ⟨mk, hmk, hopt⟩ := List.mem_filterMap.mp h5s
+          split at hopt
+          · next hit =>
+            cases hopt
+            exact .secretLeak ha hmk ((hygiene_containsMarkerCI_iff _ _).mp hit)
           · cases hopt
         · split at h6
           · next hcond =>
@@ -1703,10 +2133,8 @@ theorem validateCleanRoom_meets : validateCleanRoomRecord.Meets Arda.Hygiene.val
             rintro ⟨h1, h2⟩
             exact hnf (by simp [(hasNonWhitespace_eq_true_iff _).mpr h1, (hasNonWhitespace_eq_true_iff _).mpr h2])
           exact .blankComputeField he' (Classical.not_and_iff_not_or_not.mp hnot)
-      · obtain ⟨rid, _, hopt⟩ := List.mem_filterMap.mp hdr
-        split at hopt
-        · next hge => cases hopt; exact .duplicateComputeRunId hge
-        · cases hopt
+      · obtain ⟨rid, hridMem, rfl⟩ := List.mem_map.mp hdr
+        exact .duplicateComputeRunId ((mem_duplicateElems_iff _ _).mp hridMem)
       · split at hsum
         · cases hsum
         · next hne =>
@@ -1726,6 +2154,41 @@ theorem validateCleanRoom_fulfilled : validateCleanRoomRecord.Fulfilled Arda.Hyg
 theorem validateCleanRoom_refines :
     Refines validateCleanRoomRecord id (fun f => f = Arda.Hygiene.validateCleanRoom) := by
   intro f hf; subst hf; exact validateCleanRoom_fulfilled
+
+theorem nodup_map_of_inj {α β : Type} {f : α → β} (hinj : ∀ a b, f a = f b → a = b)
+    {xs : List α} (h : xs.Nodup) : (xs.map f).Nodup := by
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons a rest ih =>
+    rw [List.nodup_cons] at h
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun hm => ?_, ih h.2⟩
+    obtain ⟨b, hb, heq⟩ := List.mem_map.mp hm
+    exact h.1 (hinj b a heq ▸ hb)
+
+theorem validateCleanRoom_dupRunErrs_dedup :
+    (∀ xs : List String, ((Arda.duplicateElems xs).map CleanRoomError.duplicateComputeRunId).Nodup) ∧
+    (∀ (xs : List String) (rid : String),
+      CleanRoomError.duplicateComputeRunId rid ∈
+          (Arda.duplicateElems xs).map CleanRoomError.duplicateComputeRunId ↔
+        xs.count rid ≥ 2) ∧
+    Arda.Hygiene.validateCleanRoom
+      { sampleValidCleanRoom with
+        computeLedger :=
+          { entries := [⟨"run-01", "ev-01", 1200⟩, ⟨"run-01", "ev-02", 800⟩]
+            rawEvidenceTotalMs := 2000
+            budgetCapMs := 10000 } } =
+      .refused (.duplicateComputeRunId "run-01") [] := by
+  refine ⟨fun xs => ?_, fun xs rid => ?_, by decide +kernel⟩
+  · exact nodup_map_of_inj (fun _ _ h => CleanRoomError.duplicateComputeRunId.inj h)
+      (duplicateElems_nodup xs)
+  · constructor
+    · intro hm
+      obtain ⟨r, hr, heq⟩ := List.mem_map.mp hm
+      cases CleanRoomError.duplicateComputeRunId.inj heq
+      exact (mem_duplicateElems_iff xs rid).mp hr
+    · intro hge
+      exact List.mem_map.mpr ⟨rid, (mem_duplicateElems_iff xs rid).mpr hge, rfl⟩
 
 end CleanRoomRefinement
 

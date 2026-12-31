@@ -166,6 +166,12 @@ structure SeedLedger where
   previousRetiredHoldoutSeeds : List UInt64
   deriving @[expose] DecidableEq, @[expose] Repr
 
+structure SeedRetirementRequest where
+  active : List SeedEntry
+  retired : List UInt64
+  toRetire : List UInt64
+  deriving @[expose] DecidableEq, @[expose] Repr
+
 structure ComputeEntry where
   runId : String
   evidenceRef : String
@@ -188,6 +194,7 @@ inductive ArtifactKind where
   | sourceCode
   | primaryEvidence
   | manifestFile
+  | priorRefereeVerdict
   | rawHoldoutPayload
   | investigatorScratch
   deriving @[expose] DecidableEq, @[expose] Repr
@@ -216,6 +223,7 @@ inductive HygieneViolation where
   | unsafeArtifactPath (artifact : String)
   | forbiddenArtifactKind (artifact : String) (kind : ArtifactKind)
   | localPathLeak (artifact : String) (marker : String)
+  | secretLeak (artifact : String) (marker : String)
   | embeddedAntiAnchoring (artifact : String) (marker : String)
   | exclamationFraming (artifact : String)
   | missingFrozenArtifact (artifact : String)
@@ -230,6 +238,15 @@ inductive SeedError where
   | crossNamespaceCollision (seed : UInt64)
   | retiredHoldoutReuse (seed : UInt64)
   | retiredHoldoutDropped (seed : UInt64)
+  deriving @[expose] DecidableEq, @[expose] Repr
+
+inductive SeedRetireError where
+  | emptyRetirementRequest
+  | duplicateRetirementRequest (seed : UInt64)
+  | seedNotFound (seed : UInt64)
+  | nonHoldoutSeed (seed : UInt64) (seedNamespace : SeedNamespace)
+  | alreadyRetired (seed : UInt64)
+  | invalidSeedLedger (err : SeedError)
   deriving @[expose] DecidableEq, @[expose] Repr
 
 inductive PriorArtError where

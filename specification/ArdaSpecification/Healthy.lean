@@ -72,6 +72,16 @@ def forbiddenLocalPathTokens : List String :=
   , ":\\Users\\"
   , ":/Users/" ]
 
+def forbiddenSecretTokens : List String :=
+  [ "-----BEGIN PRIVATE KEY-----"
+  , "-----BEGIN RSA PRIVATE KEY-----"
+  , "-----BEGIN EC PRIVATE KEY-----"
+  , "-----BEGIN OPENSSH PRIVATE KEY-----"
+  , "github_pat_"
+  , "ghp_"
+  , "sk-ant-"
+  , "AIzaSy" ]
+
 def forbiddenAnchoringTokens : List String :=
   [ "breakthrough"
   , "revolutionary"
@@ -124,31 +134,154 @@ def allowedArtifactKind : StageKind → ArtifactKind → Prop
   | .publicHandoff, .rawHoldoutPayload => False
   | _, _ => True
 
-def hasBangFramingAux : Option Char → List Char → Bool
-  | _, [] => false
-  | prev, '!' :: rest =>
-    let isNotEq := match rest with | '=' :: _ => true | _ => false
-    let isImage := match rest with | '[' :: _ => true | _ => false
-    let isAlert := prev == some '['
-    if isNotEq || isImage || isAlert then
-      hasBangFramingAux (some '!') rest
+def countRunChar (ch : Char) : List Char → Nat × List Char
+  | c :: rest =>
+    if c == ch then
+      let (n, tail) := countRunChar ch rest
+      (n + 1, tail)
     else
-      true
-  | _, c :: rest => hasBangFramingAux (some c) rest
+      (0, c :: rest)
+  | [] => (0, [])
+
+def lineNoBacktick : List Char → Bool
+  | [] => true
+  | '\n' :: _ => true
+  | '`' :: _ => false
+  | _ :: rest => lineNoBacktick rest
+
+def skipToNextLine : List Char → Option (List Char)
+  | [] => none
+  | c :: rest =>
+    if c == '\n' then some rest else skipToNextLine rest
+
+def blankLineRest : List Char → Option (List Char)
+  | [] => some []
+  | c :: rest =>
+    if c == '\n' then some rest
+    else if c == ' ' || c == '\t' || c == '\r' then blankLineRest rest
+    else none
+
+def atBlankLine : List Char → Bool
+  | '\n' :: rest => (blankLineRest rest).isSome
+  | '\r' :: '\n' :: rest => (blankLineRest rest).isSome
+  | _ => false
+
+def stripLineIndent : List Char → List Char
+  | [] => []
+  | c :: rest =>
+    if c == ' ' || c == '\t' then stripLineIndent rest else c :: rest
+
+def closeBackticks : Nat → Nat → List Char → Option (List Char)
+  | _, _, [] => none
+  | 0, _, _ :: _ => none
+  | fuel + 1, n, c :: rest =>
+    if c == '`' then
+      let res := countRunChar '`' rest
+      if res.1 + 1 == n then
+        some res.2
+      else
+        closeBackticks fuel n res.2
+    else if atBlankLine (c :: rest) then
+      none
+    else
+      closeBackticks fuel n rest
+
+def closeFence : Nat → Char → Nat → List Char → Option (List Char)
+  | _, _, _, [] => none
+  | 0, _, _, _ :: _ => none
+  | fuel + 1, ch, minLen, c :: rest =>
+    let res := countRunChar ch (stripLineIndent (c :: rest))
+    if res.1 ≥ minLen then
+      match blankLineRest res.2 with
+      | some afterLine => some afterLine
+      | none =>
+        match skipToNextLine res.2 with
+        | some nextLine => closeFence fuel ch minLen nextLine
+        | none => none
+    else
+      match skipToNextLine (c :: rest) with
+      | some nextLine => closeFence fuel ch minLen nextLine
+      | none => none
+
+def hasBangFramingAux : Nat → Bool → Option Char → List Char → Bool
+  | _, _, _, [] => false
+  | 0, _, _, _ :: _ => true
+  | fuel + 1, atLineStart, prev, c :: rest =>
+    if c == ' ' || c == '\t' then
+      hasBangFramingAux fuel atLineStart (some c) rest
+    else if c == '\n' then
+      hasBangFramingAux fuel true (some '\n') rest
+    else if c == '`' then
+      let res := countRunChar '`' rest
+      let n := res.1 + 1
+      if atLineStart && n ≥ 3 && lineNoBacktick res.2 then
+        match skipToNextLine res.2 with
+        | some body =>
+          match closeFence body.length '`' n body with
+          | some afterFence => hasBangFramingAux fuel true none afterFence
+          | none => hasBangFramingAux fuel false (some '`') res.2
+        | none => hasBangFramingAux fuel false (some '`') res.2
+      else
+        match closeBackticks res.2.length n res.2 with
+        | some afterSpan => hasBangFramingAux fuel false (some '`') afterSpan
+        | none => hasBangFramingAux fuel false (some '`') res.2
+    else if c == '~' then
+      let res := countRunChar '~' rest
+      let n := res.1 + 1
+      if atLineStart && n ≥ 3 then
+        match skipToNextLine res.2 with
+        | some body =>
+          match closeFence body.length '~' n body with
+          | some afterFence => hasBangFramingAux fuel true none afterFence
+          | none => hasBangFramingAux fuel false (some '~') res.2
+        | none => hasBangFramingAux fuel false (some '~') res.2
+      else
+        hasBangFramingAux fuel false (some '~') res.2
+    else if c == '!' then
+      let isNotEq := match rest with | '=' :: _ => true | _ => false
+      let isImage := match rest with | '[' :: _ => true | _ => false
+      let isAlert := prev == some '['
+      if isNotEq || isImage || isAlert then
+        hasBangFramingAux fuel false (some '!') rest
+      else
+        true
+    else
+      hasBangFramingAux fuel false (some c) rest
 
 def hasBangFraming (s : String) : Bool :=
-  hasBangFramingAux none s.toList
+  let cs := s.toList
+  hasBangFramingAux cs.length true none cs
 
 def sumDurationsMs : List ComputeEntry → Nat
   | [] => 0
   | e :: rest => e.durationMs + sumDurationsMs rest
 
 def HealthySeedLedger (ledger : SeedLedger) : Prop :=
-  ledger.entries ≠ [] ∧
+  (ledger.entries ≠ [] ∨ ledger.retiredHoldoutSeeds ≠ []) ∧
   (∀ e ∈ ledger.entries, nonBlankText e.origin) ∧
   (ledger.entries.map (·.seed)).Nodup ∧
   (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds) ∧
   (∀ s ∈ ledger.previousRetiredHoldoutSeeds, s ∈ ledger.retiredHoldoutSeeds)
+
+def preRetireLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active
+    retiredHoldoutSeeds := req.retired
+    previousRetiredHoldoutSeeds := req.retired }
+
+def postRetireLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active.filter fun e => !req.toRetire.contains e.seed
+    retiredHoldoutSeeds := req.retired ++ req.toRetire
+    previousRetiredHoldoutSeeds := req.retired }
+
+def HealthySeedRetirement (req : SeedRetirementRequest) : Prop :=
+  req.toRetire ≠ [] ∧
+  req.toRetire.Nodup ∧
+  HealthySeedLedger (preRetireLedger req) ∧
+  HealthySeedLedger (postRetireLedger req) ∧
+  (∀ s ∈ req.toRetire,
+    s ∉ req.retired ∧
+    (∃ e ∈ req.active, e.seed = s) ∧
+    (∀ e ∈ req.active, e.seed = s → e.seedNamespace = .blindHoldout))
 
 def HealthyPriorArtAudit (audit : PriorArtAudit) : Prop :=
   nonBlankText audit.searchScope ∧
@@ -260,6 +393,7 @@ def HealthyCleanRoomManifest (m : StagedManifest) : Prop :=
     allowedArtifactKind m.stageKind a.kind ∧
     a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
     (∀ tok ∈ forbiddenLocalPathTokens, ¬ containsTokenCI tok a.content) ∧
+    (∀ tok ∈ forbiddenSecretTokens, ¬ containsTokenCI tok a.content) ∧
     (a.kind = .narrativeDoc →
       hasBangFraming a.content = false ∧
       ∀ tok ∈ forbiddenAnchoringTokens, ¬ containsTokenCI tok a.content) ∧

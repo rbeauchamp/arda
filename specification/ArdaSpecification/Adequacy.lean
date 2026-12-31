@@ -476,35 +476,148 @@ theorem healthy_allowedArtifactKind_iff (sk : StageKind) (ak : ArtifactKind) :
     Healthy.allowedArtifactKind sk ak ↔ Records.AllowedArtifactKind sk ak := by
   cases sk <;> cases ak <;> exact Iff.rfl
 
-theorem healthy_hasBangFramingAux_eq (prev : Option Char) (cs : List Char) :
-    Healthy.hasBangFramingAux prev cs = Records.hasExclamationFramingAux prev cs := by
-  induction cs generalizing prev with
+theorem healthy_countRunChar_eq (ch : Char) (cs : List Char) :
+    Healthy.countRunChar ch cs = Records.countLeadingChar ch cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.countRunChar, Records.countLeadingChar, ih]
+
+theorem healthy_lineNoBacktick_eq (cs : List Char) :
+    Healthy.lineNoBacktick cs = Records.lineHasNoBacktick cs := by
+  induction cs with
   | nil => rfl
   | cons c rest ih =>
-    by_cases hbang : c = '!'
-    · subst hbang
-      unfold Healthy.hasBangFramingAux Records.hasExclamationFramingAux
-      simp only [ih]
-      rfl
-    · have h1 : Healthy.hasBangFramingAux prev (c :: rest) =
-          Healthy.hasBangFramingAux (some c) rest := by
-        conv => lhs; unfold Healthy.hasBangFramingAux
-        split <;> rename_i heq
-        · cases heq
-        · exfalso; exact hbang (List.cons.inj heq).1
-        · cases heq; rfl
-      have h2 : Records.hasExclamationFramingAux prev (c :: rest) =
-          Records.hasExclamationFramingAux (some c) rest := by
-        conv => lhs; unfold Records.hasExclamationFramingAux
-        split <;> rename_i heq
-        · cases heq
-        · exfalso; exact hbang (List.cons.inj heq).1
-        · cases heq; rfl
-      rw [h1, h2, ih]
+    by_cases h1 : c = '\n'
+    · subst h1; rfl
+    · by_cases h2 : c = '`'
+      · subst h2; rfl
+      · simp [Healthy.lineNoBacktick, Records.lineHasNoBacktick, ih]
+
+theorem healthy_skipToNextLine_eq (cs : List Char) :
+    Healthy.skipToNextLine cs = Records.dropToNextLine cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.skipToNextLine, Records.dropToNextLine, ih]
+
+theorem healthy_blankLineRest_eq (cs : List Char) :
+    Healthy.blankLineRest cs = Records.isBlankLineRest cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.blankLineRest, Records.isBlankLineRest, ih]
+
+theorem healthy_atBlankLine_eq (cs : List Char) :
+    Healthy.atBlankLine cs = Records.startsWithBlankLine cs := by
+  cases cs with
+  | nil => rfl
+  | cons c rest =>
+    by_cases h1 : c = '\n'
+    · subst h1; simp [Healthy.atBlankLine, Records.startsWithBlankLine, healthy_blankLineRest_eq]
+    · by_cases h2 : c = '\r'
+      · subst h2
+        cases rest with
+        | nil => rfl
+        | cons c2 rest2 =>
+          by_cases h3 : c2 = '\n'
+          · subst h3; simp [Healthy.atBlankLine, Records.startsWithBlankLine, healthy_blankLineRest_eq]
+          · simp [Healthy.atBlankLine, Records.startsWithBlankLine, h3]
+      · simp [Healthy.atBlankLine, Records.startsWithBlankLine, h1, h2]
+
+theorem healthy_stripLineIndent_eq (cs : List Char) :
+    Healthy.stripLineIndent cs = Records.skipIndent cs := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => simp [Healthy.stripLineIndent, Records.skipIndent, ih]
+
+theorem healthy_closeBackticks_eq (fuel n : Nat) (cs : List Char) :
+    Healthy.closeBackticks fuel n cs = Records.findClosingBackticks fuel n cs := by
+  induction fuel generalizing cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp [Healthy.closeBackticks, Records.findClosingBackticks,
+        healthy_countRunChar_eq, healthy_atBlankLine_eq, ih]
+
+theorem healthy_closeFence_eq (fuel : Nat) (ch : Char) (minLen : Nat) (cs : List Char) :
+    Healthy.closeFence fuel ch minLen cs = Records.findClosingFence fuel ch minLen cs := by
+  induction fuel generalizing cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp only [Healthy.closeFence, Records.findClosingFence,
+        healthy_stripLineIndent_eq, healthy_countRunChar_eq,
+        healthy_blankLineRest_eq, healthy_skipToNextLine_eq]
+      split
+      · cases Records.isBlankLineRest (Records.countLeadingChar ch (Records.skipIndent (c :: rest))).2 with
+        | some _ => rfl
+        | none =>
+          cases Records.dropToNextLine (Records.countLeadingChar ch (Records.skipIndent (c :: rest))).2 with
+          | some nextLine => exact ih nextLine
+          | none => rfl
+      · cases Records.dropToNextLine (c :: rest) with
+        | some nextLine => exact ih nextLine
+        | none => rfl
+
+theorem healthy_hasBangFramingAux_eq (fuel : Nat) (atLineStart : Bool)
+    (prev : Option Char) (cs : List Char) :
+    Healthy.hasBangFramingAux fuel atLineStart prev cs =
+      Records.hasExclamationFramingAux fuel atLineStart prev cs := by
+  induction fuel generalizing atLineStart prev cs with
+  | zero => cases cs <;> rfl
+  | succ fuel ih =>
+    cases cs with
+    | nil => rfl
+    | cons c rest =>
+      simp only [Healthy.hasBangFramingAux, Records.hasExclamationFramingAux,
+        healthy_countRunChar_eq, healthy_lineNoBacktick_eq, healthy_skipToNextLine_eq,
+        healthy_closeFence_eq, healthy_closeBackticks_eq]
+      split
+      · exact ih _ _ _
+      · split
+        · exact ih _ _ _
+        · split
+          · split
+            · cases Records.dropToNextLine (Records.countLeadingChar '`' rest).2 with
+              | none => exact ih _ _ _
+              | some body =>
+                dsimp only
+                cases Records.findClosingFence body.length '`'
+                    ((Records.countLeadingChar '`' rest).1 + 1) body with
+                | none => exact ih _ _ _
+                | some afterFence => exact ih _ _ _
+            · cases Records.findClosingBackticks (Records.countLeadingChar '`' rest).2.length
+                  ((Records.countLeadingChar '`' rest).1 + 1) (Records.countLeadingChar '`' rest).2 with
+              | none => exact ih _ _ _
+              | some afterSpan => exact ih _ _ _
+          · split
+            · split
+              · cases Records.dropToNextLine (Records.countLeadingChar '~' rest).2 with
+                | none => exact ih _ _ _
+                | some body =>
+                  dsimp only
+                  cases Records.findClosingFence body.length '~'
+                      ((Records.countLeadingChar '~' rest).1 + 1) body with
+                  | none => exact ih _ _ _
+                  | some afterFence => exact ih _ _ _
+              · exact ih _ _ _
+            · split
+              · rw [ih]
+                cases rest with
+                | nil => rfl
+                | cons d _ =>
+                  by_cases h1 : d = '='
+                  · subst h1; rfl
+                  · by_cases h2 : d = '['
+                    · subst h2; rfl
+                    · simp [h1, h2]
+              · exact ih _ _ _
 
 theorem healthy_hasBangFraming_eq (s : String) :
     Healthy.hasBangFraming s = Records.HasExclamationFraming s :=
-  healthy_hasBangFramingAux_eq none s.toList
+  healthy_hasBangFramingAux_eq s.toList.length true none s.toList
 
 theorem healthy_supportingStatusFor_iff (o : OutcomeKind) (s : EpistemicStatus) :
     Healthy.supportingStatusFor o s ↔ Records.QualifyingStatusFor o s := by
@@ -625,7 +738,10 @@ theorem seedRefusal_classified (ledger : SeedLedger) (err : SeedError)
     (h : SeedRefusal ledger err) : ¬ HealthySeedLedger ledger := by
   intro ⟨hne, horig, hnodup, hret, hmono⟩
   cases h with
-  | emptySeedLedger he => exact hne he
+  | emptySeedLedger he hr =>
+    rcases hne with h1 | h2
+    · exact h1 he
+    · exact h2 hr
   | blankSeedOrigin hmem hnb => exact hnb (horig _ hmem)
   | @duplicateSeed i j hi hj hneIdx hseed _ =>
     have hi' : i < (ledger.entries.map (·.seed)).length := by simp [hi]
@@ -644,13 +760,15 @@ theorem validSeedLedger_and_refusal_disjoint {ledger : SeedLedger} {err : SeedEr
 
 theorem validSeedLedger_total (ledger : SeedLedger) :
     ValidSeedLedger ledger ∨ ∃ err, SeedRefusal ledger err := by
-  by_cases hne : ledger.entries = []
-  · exact .inr ⟨.emptySeedLedger, .emptySeedLedger hne⟩
+  by_cases hne : ledger.entries = [] ∧ ledger.retiredHoldoutSeeds = []
+  · exact .inr ⟨.emptySeedLedger, .emptySeedLedger hne.1 hne.2⟩
+  have hnonempty : ledger.entries ≠ [] ∨ ledger.retiredHoldoutSeeds ≠ [] :=
+    Classical.not_and_iff_not_or_not.mp hne
   by_cases horig : ∀ e ∈ ledger.entries, HasNonWhitespace e.origin
   · by_cases hnodup : (ledger.entries.map (·.seed)).Nodup
     · by_cases hret : ∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds
       · by_cases hmono : ∀ s ∈ ledger.previousRetiredHoldoutSeeds, s ∈ ledger.retiredHoldoutSeeds
-        · exact .inl ⟨hne, horig, hnodup, hret, hmono⟩
+        · exact .inl ⟨hnonempty, horig, hnodup, hret, hmono⟩
         · obtain ⟨s, hs⟩ := Classical.not_forall.mp hmono
           obtain ⟨hprev, hnot⟩ := Classical.not_imp.mp hs
           exact .inr ⟨.retiredHoldoutDropped s, .retiredHoldoutDropped hprev hnot⟩
@@ -697,7 +815,7 @@ def sampleBadSeedsTwoDefects : SeedLedger where
   previousRetiredHoldoutSeeds := [999]
 
 theorem sampleValidSeeds_valid : ValidSeedLedger sampleValidSeeds := by
-  refine ⟨by decide, ?_, by decide, ?_, fun _ hs => hs⟩
+  refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ hs => hs⟩
   · intro e he
     simp only [sampleValidSeeds, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl
@@ -980,7 +1098,518 @@ theorem validateSeeds_refuses_retired_holdout_dropped :
     ((hf.2 _ List.mem_cons_self ledger).mp hok)
     (.retiredHoldoutDropped hprev hnot)
 
+theorem validateSeeds_admits_retired_only_ledger :
+    ∀ f : ValidateSeedsFn, validateSeedsRecord.Meets f →
+      ∀ retired prev, retired ≠ [] → (∀ s ∈ prev, s ∈ retired) →
+        f { entries := [], retiredHoldoutSeeds := retired, previousRetiredHoldoutSeeds := prev } = .admitted := by
+  intro f hf retired prev hne hsub
+  exact (hf.2 _ List.mem_cons_self _).mpr
+    ⟨.inr hne, (fun _ h => nomatch h), List.nodup_nil, (fun _ h => nomatch h), hsub⟩
+
+theorem validateSeeds_refuses_completely_empty_ledger :
+    ∀ f : ValidateSeedsFn, validateSeedsRecord.Meets f →
+      ∀ prev, f { entries := [], retiredHoldoutSeeds := [], previousRetiredHoldoutSeeds := prev } ≠ .admitted := by
+  intro f hf prev hok
+  exact validSeedLedger_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self _).mp hok)
+    (.emptySeedLedger rfl rfl)
+
 end SeedsAdequacy
+
+section SeedRetirementAdequacy
+
+theorem validSeedRetirement_iff_healthy (req : SeedRetirementRequest) :
+    ValidSeedRetirement req ↔ HealthySeedRetirement req := Iff.rfl
+
+theorem seedRetireRefusal_classified (req : SeedRetirementRequest) (err : SeedRetireError)
+    (h : SeedRetireRefusal req err) : ¬ HealthySeedRetirement req := by
+  intro ⟨hne, hnodup, hpre, hpost, hmem⟩
+  cases h with
+  | emptyRetirementRequest he => exact hne he
+  | duplicateRetirementRequest hcnt => exact not_nodup_of_count_ge_two hcnt hnodup
+  | alreadyRetired hs hret => exact (hmem _ hs).1 hret
+  | seedNotFound hs hmiss =>
+    obtain ⟨e, he, hseed⟩ := (hmem _ hs).2.1
+    exact hmiss e he hseed
+  | nonHoldoutSeed hs he hseed hns => exact hns ((hmem _ hs).2.2 _ he hseed)
+  | invalidPreSeedLedger href => exact seedRefusal_classified _ _ href hpre
+  | invalidPostSeedLedger href => exact seedRefusal_classified _ _ href hpost
+
+theorem validSeedRetirement_and_refusal_disjoint {req : SeedRetirementRequest}
+    {err : SeedRetireError} (hv : ValidSeedRetirement req) (hr : SeedRetireRefusal req err) :
+    False :=
+  seedRetireRefusal_classified req err hr hv
+
+theorem validSeedRetirement_total (req : SeedRetirementRequest) :
+    ValidSeedRetirement req ∨ ∃ err, SeedRetireRefusal req err := by
+  by_cases hne : req.toRetire = []
+  · exact .inr ⟨.emptyRetirementRequest, .emptyRetirementRequest hne⟩
+  by_cases hnodup : req.toRetire.Nodup
+  · by_cases hpre : ValidSeedLedger (preRetirementLedger req)
+    · by_cases hpost : ValidSeedLedger (postRetirementLedger req)
+      · by_cases hmem : ∀ s ∈ req.toRetire,
+            s ∉ req.retired ∧
+            (∃ e ∈ req.active, e.seed = s) ∧
+            (∀ e ∈ req.active, e.seed = s → e.seedNamespace = .blindHoldout)
+        · exact .inl ⟨hne, hnodup, hpre, hpost, hmem⟩
+        · obtain ⟨s, hs⟩ := Classical.not_forall.mp hmem
+          obtain ⟨hsMem, hbad⟩ := Classical.not_imp.mp hs
+          rcases Classical.not_and_iff_not_or_not.mp hbad with hret | hrest
+          · exact .inr ⟨_, .alreadyRetired hsMem (Classical.not_not.mp hret)⟩
+          · rcases Classical.not_and_iff_not_or_not.mp hrest with hmiss | hns
+            · exact .inr ⟨_, .seedNotFound hsMem fun e he hseed => hmiss ⟨e, he, hseed⟩⟩
+            · obtain ⟨e, he⟩ := Classical.not_forall.mp hns
+              obtain ⟨heMem, he2⟩ := Classical.not_imp.mp he
+              obtain ⟨hseed, hnsNe⟩ := Classical.not_imp.mp he2
+              exact .inr ⟨_, .nonHoldoutSeed hsMem heMem hseed hnsNe⟩
+      · obtain ⟨err, href⟩ := exists_seedRefusal_of_not_valid _ hpost
+        exact .inr ⟨_, .invalidPostSeedLedger href⟩
+    · obtain ⟨err, href⟩ := exists_seedRefusal_of_not_valid _ hpre
+      exact .inr ⟨_, .invalidPreSeedLedger href⟩
+  · obtain ⟨s, hcnt⟩ := exists_count_ge_two_of_not_nodup hnodup
+    exact .inr ⟨_, .duplicateRetirementRequest hcnt⟩
+
+def sampleValidRetirement : SeedRetirementRequest where
+  active :=
+    [ ⟨101, .exploratory, "exp-01"⟩
+    , ⟨202, .blindHoldout, "hold-01"⟩ ]
+  retired := [999]
+  toRetire := [202]
+
+def sampleValidRetirementAllHoldout : SeedRetirementRequest where
+  active := [⟨202, .blindHoldout, "hold-01"⟩]
+  retired := []
+  toRetire := [202]
+
+def sampleBadRetirementAlreadyRetired : SeedRetirementRequest where
+  active := sampleValidRetirement.active
+  retired := [999]
+  toRetire := [999]
+
+def sampleBadRetirementBlankOrigin : SeedRetirementRequest where
+  active :=
+    [ ⟨101, .exploratory, ""⟩
+    , ⟨202, .blindHoldout, "hold-01"⟩ ]
+  retired := [999]
+  toRetire := [202]
+
+def sampleBadRetirementTwoDefects : SeedRetirementRequest where
+  active := [⟨101, .exploratory, ""⟩]
+  retired := [999]
+  toRetire := [999, 101]
+
+theorem sampleValidRetirement_valid : ValidSeedRetirement sampleValidRetirement := by
+  refine ⟨by decide, by decide, sampleValidSeeds_valid, ?_, ?_⟩
+  · refine ⟨.inl (by decide), ?_, by decide, ?_, ?_⟩
+    · intro e he
+      simp only [postRetirementLedger, sampleValidRetirement] at he
+      have he' : e = ⟨101, .exploratory, "exp-01"⟩ := by
+        simpa using he
+      subst he'; exact ⟨'e', by decide, by decide⟩
+    · intro e he
+      simp only [postRetirementLedger, sampleValidRetirement] at he
+      have he' : e = ⟨101, .exploratory, "exp-01"⟩ := by
+        simpa using he
+      subst he'; decide
+    · intro s hs
+      simp only [postRetirementLedger, sampleValidRetirement, List.mem_singleton] at hs
+      subst hs; decide
+  · intro s hs
+    simp only [sampleValidRetirement, List.mem_singleton] at hs
+    subst hs
+    refine ⟨by decide, ⟨⟨202, .blindHoldout, "hold-01"⟩, by decide, rfl⟩, ?_⟩
+    intro e he hseed
+    simp only [sampleValidRetirement, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · cases hseed
+    · rfl
+
+theorem sampleValidRetirementAllHoldout_valid :
+    ValidSeedRetirement sampleValidRetirementAllHoldout := by
+  refine ⟨by decide, by decide, ?_, ?_, ?_⟩
+  · refine ⟨.inl (by decide), ?_, by decide, ?_, fun _ h => nomatch h⟩
+    · intro e he
+      simp only [preRetirementLedger, sampleValidRetirementAllHoldout, List.mem_singleton] at he
+      subst he; exact ⟨'h', by decide, by decide⟩
+    · intro e he
+      simp only [preRetirementLedger, sampleValidRetirementAllHoldout, List.mem_singleton] at he
+      subst he; decide
+  · refine ⟨.inr (by decide), ?_, ?_, ?_, fun _ h => nomatch h⟩
+    · intro e he; simp [postRetirementLedger, sampleValidRetirementAllHoldout] at he
+    · simp [postRetirementLedger, sampleValidRetirementAllHoldout]
+    · intro e he; simp [postRetirementLedger, sampleValidRetirementAllHoldout] at he
+  · intro s hs
+    simp only [sampleValidRetirementAllHoldout, List.mem_singleton] at hs
+    subst hs
+    refine ⟨by decide, ⟨⟨202, .blindHoldout, "hold-01"⟩, by decide, rfl⟩, ?_⟩
+    intro e he _
+    simp only [sampleValidRetirementAllHoldout, List.mem_singleton] at he
+    subst he; rfl
+
+theorem sampleBadRetirementAlreadyRetired_refusal :
+    SeedRetireRefusal sampleBadRetirementAlreadyRetired (.alreadyRetired 999) :=
+  .alreadyRetired (by decide) (by decide)
+
+theorem sampleBadRetirementBlankOrigin_refusal :
+    SeedRetireRefusal sampleBadRetirementBlankOrigin (.invalidSeedLedger (.blankSeedOrigin 101)) :=
+  .invalidPreSeedLedger sampleBadSeedsOrigin_refusal
+
+theorem sampleBadRetirementTwoDefects_already :
+    SeedRetireRefusal sampleBadRetirementTwoDefects (.alreadyRetired 999) :=
+  .alreadyRetired (by decide) (by decide)
+
+theorem sampleBadRetirementTwoDefects_nonHoldout :
+    SeedRetireRefusal sampleBadRetirementTwoDefects (.nonHoldoutSeed 101 .exploratory) :=
+  .nonHoldoutSeed (e := ⟨101, .exploratory, ""⟩) (by decide) (by decide) rfl (by decide)
+
+theorem exists_seedRetireRefusal_of_not_valid (req : SeedRetirementRequest)
+    (h : ¬ ValidSeedRetirement req) : ∃ err, SeedRetireRefusal req err :=
+  (validSeedRetirement_total req).resolve_left h
+
+noncomputable def retireHoldoutSeedsModelWith (err : SeedRetireError)
+    (_herr : SeedRetireRefusal sampleBadRetirementTwoDefects err) : RetireHoldoutSeedsFn :=
+  open Classical in
+  fun req =>
+    if req = sampleBadRetirementTwoDefects then
+      .refused err []
+    else if h : ValidSeedRetirement req then
+      .admitted (postRetirementLedger req)
+    else
+      .refused (Classical.choose (exists_seedRetireRefusal_of_not_valid req h)) []
+
+noncomputable def retireHoldoutSeedsModel : RetireHoldoutSeedsFn :=
+  retireHoldoutSeedsModelWith (.alreadyRetired 999) sampleBadRetirementTwoDefects_already
+
+theorem retireHoldoutSeedsModelWith_meets (err : SeedRetireError)
+    (herr : SeedRetireRefusal sampleBadRetirementTwoDefects err) :
+    retireHoldoutSeedsRecord.Meets (retireHoldoutSeedsModelWith err herr) := by
+  refine ⟨(fun _ h => nomatch h), fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro req post
+    dsimp [retireHoldoutSeedsModelWith]
+    split
+    · next heq =>
+      subst heq
+      exact ⟨(fun h => by cases h),
+        (fun hv => absurd hv.1 (fun h => validSeedRetirement_and_refusal_disjoint h herr))⟩
+    · split
+      · next hv => exact ⟨fun h => by cases h; exact ⟨hv, rfl⟩, fun h => by rw [h.2]⟩
+      · next hnv => exact ⟨(fun h => by cases h), (fun hv => absurd hv.1 hnv)⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro req primary extras hres
+    dsimp [retireHoldoutSeedsModelWith] at hres
+    split at hres
+    · next heq =>
+      cases hres
+      subst heq
+      exact ⟨herr, fun _ h => nomatch h⟩
+    · split at hres
+      · cases hres
+      · next hnv =>
+        cases hres
+        exact ⟨Classical.choose_spec (exists_seedRetireRefusal_of_not_valid req hnv), fun _ h => nomatch h⟩
+  exact nomatch hp
+
+theorem retireHoldoutSeedsModel_meets : retireHoldoutSeedsRecord.Meets retireHoldoutSeedsModel :=
+  retireHoldoutSeedsModelWith_meets (.alreadyRetired 999) sampleBadRetirementTwoDefects_already
+
+theorem retireHoldoutSeeds_o2 : O2 retireHoldoutSeedsRecord := by
+  refine (o2_correct _).mpr ⟨⟨retireHoldoutSeedsModel, (fun _ h => nomatch h)⟩, fun p hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨sampleValidRetirement, sampleValidRetirement_valid⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨(sampleBadRetirementAlreadyRetired, .alreadyRetired 999),
+      sampleBadRetirementAlreadyRetired_refusal⟩
+  exact nomatch hp
+
+theorem retireHoldoutSeeds_o2Run : O2Run retireHoldoutSeedsRecord :=
+  o2Run_of_meets retireHoldoutSeedsModel_meets
+
+theorem retireHoldoutSeeds_o3 : O3 retireHoldoutSeedsRecord := by
+  refine (o3_correct _).mpr fun c hc => ?_
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .admitted (postRetirementLedger sampleValidRetirement), fun h => ?_⟩
+    exact validSeedRetirement_and_refusal_disjoint
+      ((h sampleBadRetirementAlreadyRetired (postRetirementLedger sampleValidRetirement)).mp rfl).1
+      sampleBadRetirementAlreadyRetired_refusal
+  rcases List.mem_cons.mp hc with rfl | hc
+  · refine ⟨fun _ => .refused .emptyRetirementRequest [], fun h => ?_⟩
+    exact validSeedRetirement_and_refusal_disjoint sampleValidRetirement_valid
+      (h sampleValidRetirement .emptyRetirementRequest [] rfl).1
+  exact nomatch hc
+
+theorem retireHoldoutSeeds_o4 : O4 retireHoldoutSeedsRecord := o4_function _ rfl
+
+def RetireHoldoutSeedsFreedom : Freedom RetireHoldoutSeedsFn :=
+  .rel fun f g => ∀ req post, f req = .admitted post ↔ g req = .admitted post
+
+theorem retireHoldoutSeeds_o5 : O5 retireHoldoutSeedsRecord RetireHoldoutSeedsFreedom := by
+  refine ⟨fun f g hf hg req post => ?_, trivial⟩
+  exact (hf.2 _ List.mem_cons_self req post).trans (hg.2 _ List.mem_cons_self req post).symm
+
+theorem retireHoldoutSeeds_not_o5_eq : ¬ O5 retireHoldoutSeedsRecord .eq := by
+  refine not_o5_eq retireHoldoutSeedsModel_meets
+    (retireHoldoutSeedsModelWith_meets (.nonHoldoutSeed 101 .exploratory)
+      sampleBadRetirementTwoDefects_nonHoldout)
+    fun heq => ?_
+  have hdiff := congrFun heq sampleBadRetirementTwoDefects
+  simp [retireHoldoutSeedsModel, retireHoldoutSeedsModelWith] at hdiff
+
+theorem retireHoldoutSeeds_const_fails (c : AdmissionResult SeedRetireError SeedLedger) :
+    ¬ retireHoldoutSeedsRecord.Meets (fun _ => c) := by
+  intro hm
+  cases c with
+  | admitted post =>
+    exact validSeedRetirement_and_refusal_disjoint
+      ((hm.2 _ List.mem_cons_self sampleBadRetirementAlreadyRetired post).mp rfl).1
+      sampleBadRetirementAlreadyRetired_refusal
+  | refused _ _ =>
+    cases ((hm.2 _ List.mem_cons_self sampleValidRetirement
+      (postRetirementLedger sampleValidRetirement)).mpr ⟨sampleValidRetirement_valid, rfl⟩)
+
+theorem retireHoldoutSeeds_verdicts :
+    Verdicts retireHoldoutSeedsRecord
+      (List.replicate (degenerate RetireHoldoutSeedsFn).length false) := by
+  exact verdicts_all_false_fn
+    (fun v => ⟨(HasCode.iso (α := AdmissionResult SeedRetireError SeedLedger)).inv v, rfl⟩)
+    rfl retireHoldoutSeedsRecord retireHoldoutSeeds_const_fails
+
+def retireHoldoutSeedsDecidesClause : Clause RetireHoldoutSeedsFn :=
+  ⟨"decides_valid_seed_retirement", fun f => ∀ req post,
+    f req = .admitted post ↔ ValidSeedRetirement req ∧ post = postRetirementLedger req⟩
+
+theorem retireHoldoutSeeds_oPair_whole :
+    ∀ c ∈ retireHoldoutSeedsRecord.props,
+      OPair (Pair.whole retireHoldoutSeedsRecord c) retireHoldoutSeedsRecord.Meets :=
+  fun c hc => (oPair_whole_iff _ _ _).mpr
+    ⟨retireHoldoutSeedsModel, retireHoldoutSeedsModel_meets,
+      fun _ => retireHoldoutSeedsModel_meets.2 c hc⟩
+
+def retireHoldoutSeedsPerInputPair : Pair RetireHoldoutSeedsFn where
+  Input := SeedRetirementRequest × SeedLedger
+  pre := fun _ => True
+  post := fun x f => f x.1 = .admitted x.2 ↔ ValidSeedRetirement x.1 ∧ x.2 = postRetirementLedger x.1
+
+theorem retireHoldoutSeeds_perInput_pairOf :
+    retireHoldoutSeedsRecord.PairOf retireHoldoutSeedsDecidesClause retireHoldoutSeedsPerInputPair :=
+  ⟨List.mem_cons_self, fun f => by
+    simp [IntentRecord.Dom, retireHoldoutSeedsRecord, Pair.Met, retireHoldoutSeedsPerInputPair,
+      retireHoldoutSeedsDecidesClause, Prod.forall]⟩
+
+theorem retireHoldoutSeeds_perInput_oPair :
+    OPair retireHoldoutSeedsPerInputPair retireHoldoutSeedsRecord.Meets :=
+  (oPair_correct _ _).mpr ⟨⟨(sampleValidRetirement, postRetirementLedger sampleValidRetirement), trivial⟩,
+    fun x _ =>
+      ⟨retireHoldoutSeedsModel, retireHoldoutSeedsModel_meets,
+        retireHoldoutSeedsModel_meets.2 _ List.mem_cons_self x.1 x.2⟩⟩
+
+theorem retire_eq_of_apply_eq (f : RetireHoldoutSeedsFn) (x y : SeedRetirementRequest)
+    (h : ((Covered.iso (W := RetireHoldoutSeedsFn)).to f).apply ((HasCode.iso (α := SeedRetirementRequest)).to x, ()) =
+         ((Covered.iso (W := RetireHoldoutSeedsFn)).to f).apply ((HasCode.iso (α := SeedRetirementRequest)).to y, ())) :
+    f x = f y := by
+  change (HasCode.iso (α := AdmissionResult SeedRetireError SeedLedger)).to
+      (f ((HasCode.iso (α := SeedRetirementRequest)).inv ((HasCode.iso (α := SeedRetirementRequest)).to x))) =
+    (HasCode.iso (α := AdmissionResult SeedRetireError SeedLedger)).to
+      (f ((HasCode.iso (α := SeedRetirementRequest)).inv ((HasCode.iso (α := SeedRetirementRequest)).to y))) at h
+  rw [Iso.inv_to, Iso.inv_to] at h
+  have hinv := congrArg (HasCode.iso (α := AdmissionResult SeedRetireError SeedLedger)).inv h
+  rwa [Iso.inv_to, Iso.inv_to] at hinv
+
+theorem retireHoldoutSeeds_whole_witnessVerdicts :
+    WitnessVerdicts (Pair.whole retireHoldoutSeedsRecord retireHoldoutSeedsDecidesClause)
+      (List.replicate (witnesses RetireHoldoutSeedsFn).length false) := by
+  refine witnessVerdicts_whole_all_false_fn rfl rfl
+    (fun v => ⟨(HasCode.iso (α := AdmissionResult SeedRetireError SeedLedger)).inv v, rfl⟩) rfl
+    retireHoldoutSeedsRecord rfl retireHoldoutSeedsDecidesClause ?_ ?_
+  · intro b hb
+    cases b with
+    | admitted post =>
+      exact validSeedRetirement_and_refusal_disjoint
+        ((hb sampleBadRetirementAlreadyRetired post).mp rfl).1
+        sampleBadRetirementAlreadyRetired_refusal
+    | refused _ _ =>
+      cases ((hb sampleValidRetirement (postRetirementLedger sampleValidRetirement)).mpr
+        ⟨sampleValidRetirement_valid, rfl⟩)
+  · intro k hk
+    have hsplit := declProd_clock_split (by decide) k ((Sig.mem_clocks_iff k).mp hk)
+      ((HasCode.iso (α := SeedRetirementRequest)).to sampleValidRetirement)
+      ((HasCode.iso (α := SeedRetirementRequest)).to sampleBadRetirementAlreadyRetired)
+      ((HasCode.iso (α := SeedRetirementRequest)).to sampleBadRetirementBlankOrigin) rfl rfl
+    rcases hsplit with hEq | hEq
+    · refine ⟨((HasCode.iso (α := SeedRetirementRequest)).to sampleValidRetirement, ()),
+        ((HasCode.iso (α := SeedRetirementRequest)).to sampleBadRetirementAlreadyRetired, ()),
+        hEq, fun f hf hsame => ?_⟩
+      have hfeq := retire_eq_of_apply_eq f sampleValidRetirement sampleBadRetirementAlreadyRetired hsame
+      have h1 : f sampleValidRetirement = .admitted (postRetirementLedger sampleValidRetirement) :=
+        (hf sampleValidRetirement (postRetirementLedger sampleValidRetirement)).mpr
+          ⟨sampleValidRetirement_valid, rfl⟩
+      rw [hfeq] at h1
+      exact validSeedRetirement_and_refusal_disjoint
+        ((hf sampleBadRetirementAlreadyRetired (postRetirementLedger sampleValidRetirement)).mp h1).1
+        sampleBadRetirementAlreadyRetired_refusal
+    · refine ⟨((HasCode.iso (α := SeedRetirementRequest)).to sampleValidRetirement, ()),
+        ((HasCode.iso (α := SeedRetirementRequest)).to sampleBadRetirementBlankOrigin, ()),
+        hEq, fun f hf hsame => ?_⟩
+      have hfeq := retire_eq_of_apply_eq f sampleValidRetirement sampleBadRetirementBlankOrigin hsame
+      have h1 : f sampleValidRetirement = .admitted (postRetirementLedger sampleValidRetirement) :=
+        (hf sampleValidRetirement (postRetirementLedger sampleValidRetirement)).mpr
+          ⟨sampleValidRetirement_valid, rfl⟩
+      rw [hfeq] at h1
+      exact validSeedRetirement_and_refusal_disjoint
+        ((hf sampleBadRetirementBlankOrigin (postRetirementLedger sampleValidRetirement)).mp h1).1
+        sampleBadRetirementBlankOrigin_refusal
+
+noncomputable def retireHoldoutSeedsExtraTestAttack : RetireHoldoutSeedsFn :=
+  fun req =>
+    if req == sampleValidRetirement then .refused .emptyRetirementRequest []
+    else retireHoldoutSeedsModel req
+
+theorem retireHoldoutSeeds_extraTest_attack_fails :
+    ¬ retireHoldoutSeedsRecord.Meets retireHoldoutSeedsExtraTestAttack := by
+  intro hm
+  have hok := (hm.2 _ List.mem_cons_self sampleValidRetirement
+    (postRetirementLedger sampleValidRetirement)).mpr ⟨sampleValidRetirement_valid, rfl⟩
+  simp [retireHoldoutSeedsExtraTestAttack] at hok
+
+noncomputable def retireHoldoutSeedsRefuseGoodAttack : RetireHoldoutSeedsFn :=
+  fun req =>
+    match retireHoldoutSeedsModel req with
+    | .admitted _ => .refused .emptyRetirementRequest []
+    | .refused p es => .refused p es
+
+theorem retireHoldoutSeeds_refuseGood_attack_fails :
+    ¬ retireHoldoutSeedsRecord.Meets retireHoldoutSeedsRefuseGoodAttack := by
+  intro hm
+  have hok : retireHoldoutSeedsModel sampleValidRetirement =
+      .admitted (postRetirementLedger sampleValidRetirement) :=
+    (retireHoldoutSeedsModel_meets.2 _ List.mem_cons_self sampleValidRetirement
+      (postRetirementLedger sampleValidRetirement)).mpr ⟨sampleValidRetirement_valid, rfl⟩
+  have hbad := (hm.2 _ List.mem_cons_self sampleValidRetirement
+    (postRetirementLedger sampleValidRetirement)).mpr ⟨sampleValidRetirement_valid, rfl⟩
+  simp [retireHoldoutSeedsRefuseGoodAttack, hok] at hbad
+
+theorem retireHoldoutSeeds_healthy_owed :
+    ∀ f req, retireHoldoutSeedsRecord.Meets f → HealthySeedRetirement req →
+      f req = .admitted (postRetirementLedger req) :=
+  fun _ req hf hh =>
+    (hf.2 _ List.mem_cons_self req (postRetirementLedger req)).mpr
+      ⟨(validSeedRetirement_iff_healthy req).mpr hh, rfl⟩
+
+theorem retireHoldoutSeeds_positive_model :
+    ∃ f req, retireHoldoutSeedsRecord.Meets f ∧ HealthySeedRetirement req ∧
+      f req = .admitted (postRetirementLedger req) :=
+  ⟨retireHoldoutSeedsModel, sampleValidRetirement, retireHoldoutSeedsModel_meets,
+    (validSeedRetirement_iff_healthy _).mp sampleValidRetirement_valid,
+    retireHoldoutSeeds_healthy_owed retireHoldoutSeedsModel sampleValidRetirement
+      retireHoldoutSeedsModel_meets ((validSeedRetirement_iff_healthy _).mp sampleValidRetirement_valid)⟩
+
+theorem retireHoldoutSeeds_negative_model :
+    ∃ (f : RetireHoldoutSeedsFn) (req : SeedRetirementRequest),
+      (∀ x post, f x = .admitted post → ValidSeedRetirement x ∧ post = postRetirementLedger x) ∧
+      HealthySeedRetirement req ∧ f req ≠ .admitted (postRetirementLedger req) :=
+  ⟨fun _ => .refused .emptyRetirementRequest [], sampleValidRetirement,
+    (fun _ _ h => by cases h),
+    (validSeedRetirement_iff_healthy _).mp sampleValidRetirement_valid, by decide⟩
+
+theorem retireHoldoutSeeds_outside_healthy : ∃ req, ¬ HealthySeedRetirement req :=
+  ⟨sampleBadRetirementAlreadyRetired,
+    seedRetireRefusal_classified _ _ sampleBadRetirementAlreadyRetired_refusal⟩
+
+theorem retireHoldoutSeeds_reason_classified :
+    ∀ f req primary extras, retireHoldoutSeedsRecord.Meets f →
+      f req = .refused primary extras →
+        SeedRetireRefusal req primary ∧ ¬ HealthySeedRetirement req := by
+  intro f req primary extras hf hres
+  have hpr := (hf.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) req primary extras hres).1
+  exact ⟨hpr, seedRetireRefusal_classified req primary hpr⟩
+
+theorem retireHoldoutSeeds_admitted_monotone_and_valid :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req post, f req = .admitted post →
+        ValidSeedLedger (preRetirementLedger req) ∧
+        ValidSeedLedger post ∧
+        req.toRetire ≠ [] ∧
+        req.toRetire.Nodup ∧
+        (∀ s ∈ req.retired, s ∈ post.retiredHoldoutSeeds) ∧
+        (∀ s ∈ req.toRetire, s ∈ post.retiredHoldoutSeeds) ∧
+        (∀ e ∈ post.entries, e.seed ∉ req.toRetire) ∧
+        (∀ e ∈ req.active, e.seed ∉ req.toRetire → e ∈ post.entries) := by
+  intro f hf req post hadm
+  obtain ⟨⟨hne, hnodup, hpre, hpostValid, _⟩, rfl⟩ :=
+    (hf.2 _ List.mem_cons_self req post).mp hadm
+  refine ⟨hpre, hpostValid, hne, hnodup, ?_, ?_, ?_, ?_⟩
+  · intro s hs; exact List.mem_append_left _ hs
+  · intro s hs; exact List.mem_append_right _ hs
+  · intro e he hmem
+    obtain ⟨_, hnot⟩ := List.mem_filter.mp he
+    rw [List.contains_iff_mem.mpr hmem] at hnot
+    cases hnot
+  · intro e he hnot
+    have hcf : req.toRetire.contains e.seed = false :=
+      Bool.eq_false_iff.mpr fun hc => hnot (List.contains_iff_mem.mp hc)
+    exact List.mem_filter.mpr ⟨he, by rw [hcf]; rfl⟩
+
+theorem retireHoldoutSeeds_refuses_empty :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req post, req.toRetire = [] → f req ≠ .admitted post := by
+  intro f hf req post hemp hadm
+  exact validSeedRetirement_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self req post).mp hadm).1
+    (.emptyRetirementRequest hemp)
+
+theorem retireHoldoutSeeds_refuses_duplicate_request :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req post, ¬ req.toRetire.Nodup → f req ≠ .admitted post := by
+  intro f hf req post hdup hadm
+  obtain ⟨s, hcnt⟩ := exists_count_ge_two_of_not_nodup hdup
+  exact validSeedRetirement_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self req post).mp hadm).1
+    (.duplicateRetirementRequest hcnt)
+
+theorem retireHoldoutSeeds_refuses_missing :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req s post, s ∈ req.toRetire → (∀ e ∈ req.active, e.seed ≠ s) →
+        f req ≠ .admitted post := by
+  intro f hf req s post hs hmiss hadm
+  exact validSeedRetirement_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self req post).mp hadm).1
+    (.seedNotFound hs hmiss)
+
+theorem retireHoldoutSeeds_refuses_non_holdout :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req s e post, s ∈ req.toRetire → e ∈ req.active → e.seed = s →
+        e.seedNamespace ≠ .blindHoldout → f req ≠ .admitted post := by
+  intro f hf req s e post hs he hseed hns hadm
+  exact validSeedRetirement_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self req post).mp hadm).1
+    (.nonHoldoutSeed hs he hseed hns)
+
+theorem retireHoldoutSeeds_refuses_already_retired :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req s post, s ∈ req.toRetire → s ∈ req.retired → f req ≠ .admitted post := by
+  intro f hf req s post hs hret hadm
+  exact validSeedRetirement_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self req post).mp hadm).1
+    (.alreadyRetired hs hret)
+
+theorem retireHoldoutSeeds_refuses_invalid_pre_ledger :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      ∀ req err post, SeedRefusal (preRetirementLedger req) err →
+        f req ≠ .admitted post := by
+  intro f hf req err post href hadm
+  exact validSeedRetirement_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self req post).mp hadm).1
+    (.invalidPreSeedLedger href)
+
+theorem retireHoldoutSeeds_admits_valid_single_and_all_holdout :
+    ∀ f : RetireHoldoutSeedsFn, retireHoldoutSeedsRecord.Meets f →
+      f sampleValidRetirement = .admitted (postRetirementLedger sampleValidRetirement) ∧
+      f sampleValidRetirementAllHoldout = .admitted (postRetirementLedger sampleValidRetirementAllHoldout) := by
+  intro f hf
+  exact ⟨(hf.2 _ List.mem_cons_self _ _).mpr ⟨sampleValidRetirement_valid, rfl⟩,
+    (hf.2 _ List.mem_cons_self _ _).mpr ⟨sampleValidRetirementAllHoldout_valid, rfl⟩⟩
+
+end SeedRetirementAdequacy
 
 section PriorArtAdequacy
 
@@ -2460,6 +3089,7 @@ theorem validCleanRoomManifest_iff_healthy (m : StagedManifest) :
     healthy_sha256Digest_iff, healthy_safeRelativePath_iff, healthy_allowedArtifactKind_iff,
     healthy_hasBangFraming_eq, healthy_containsTokenCI_iff, healthy_sumDurationsMs_eq,
     Healthy.forbiddenLocalPathTokens, Records.localPathMarkers,
+    Healthy.forbiddenSecretTokens, Records.secretLeakMarkers,
     Healthy.forbiddenAnchoringTokens, Records.antiAnchoringMarkers]
 
 theorem cleanRoomRefusal_classified (m : StagedManifest) (err : CleanRoomError)
@@ -2485,13 +3115,14 @@ theorem cleanRoomRefusal_classified (m : StagedManifest) (err : CleanRoomError)
     · exact h1 hk
     · exact h2 hs
   | localPathLeak hmem hmk hhit => exact (hstg _ hmem).2.2.2.2.1 _ hmk hhit
+  | secretLeak hmem hmk hhit => exact (hstg _ hmem).2.2.2.2.2.1 _ hmk hhit
   | exclamationFraming hmem hk hbang =>
-    have hno := ((hstg _ hmem).2.2.2.2.2.1 hk).1
+    have hno := ((hstg _ hmem).2.2.2.2.2.2.1 hk).1
     rw [hbang] at hno; cases hno
   | embeddedAntiAnchoring hmem hk hmk hhit =>
     rcases hk with hnar | hpe
-    · exact ((hstg _ hmem).2.2.2.2.2.1 hnar).2 _ hmk hhit
-    · exact (hstg _ hmem).2.2.2.2.2.2 hpe _ hmk hhit
+    · exact ((hstg _ hmem).2.2.2.2.2.2.1 hnar).2 _ hmk hhit
+    · exact (hstg _ hmem).2.2.2.2.2.2.2 hpe _ hmk hhit
   | zeroBudgetCap hz => omega
   | blankComputeField hmem hnb =>
     obtain ⟨h1, h2⟩ := hrnb _ hmem
@@ -2519,6 +3150,7 @@ theorem validCleanRoomManifest_total (m : StagedManifest) :
             SafeRelativePath a.path ∧ IsSha256Hex a.contentSha256 ∧
             AllowedArtifactKind m.stageKind a.kind ∧ a.path ∈ m.expectedFrozenArtifacts.map (·.path) ∧
             (∀ mk ∈ localPathMarkers, ¬ ContainsMarker mk a.content) ∧
+            (∀ mk ∈ secretLeakMarkers, ¬ ContainsMarker mk a.content) ∧
             (a.kind = .narrativeDoc →
               HasExclamationFraming a.content = false ∧
               ∀ mk ∈ antiAnchoringMarkers, ¬ ContainsMarker mk a.content) ∧
@@ -2561,20 +3193,24 @@ theorem validCleanRoomManifest_total (m : StagedManifest) :
                   · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hloc
                     obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
                     exact .inr ⟨_, .localPathLeak hmem hmkMem (Classical.not_not.mp hhit)⟩
-                  · rcases Classical.not_and_iff_not_or_not.mp h6 with hnar | hpe
-                    · obtain ⟨hk, hnb⟩ := Classical.not_imp.mp hnar
-                      rcases Classical.not_and_iff_not_or_not.mp hnb with hbang | hanch
-                      · exact .inr ⟨_, .exclamationFraming hmem hk (by
-                          cases hb : HasExclamationFraming a.content
-                          · exact absurd hb hbang
-                          · rfl)⟩
-                      · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
-                        obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
-                        exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inl hk) hmkMem (Classical.not_not.mp hhit)⟩
-                    · obtain ⟨hk, hanch⟩ := Classical.not_imp.mp hpe
-                      obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
+                  · rcases Classical.not_and_iff_not_or_not.mp h6 with hsec | h7
+                    · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hsec
                       obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
-                      exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inr hk) hmkMem (Classical.not_not.mp hhit)⟩
+                      exact .inr ⟨_, .secretLeak hmem hmkMem (Classical.not_not.mp hhit)⟩
+                    · rcases Classical.not_and_iff_not_or_not.mp h7 with hnar | hpe
+                      · obtain ⟨hk, hnb⟩ := Classical.not_imp.mp hnar
+                        rcases Classical.not_and_iff_not_or_not.mp hnb with hbang | hanch
+                        · exact .inr ⟨_, .exclamationFraming hmem hk (by
+                            cases hb : HasExclamationFraming a.content
+                            · exact absurd hb hbang
+                            · rfl)⟩
+                        · obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
+                          obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
+                          exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inl hk) hmkMem (Classical.not_not.mp hhit)⟩
+                      · obtain ⟨hk, hanch⟩ := Classical.not_imp.mp hpe
+                        obtain ⟨mk, hmk⟩ := Classical.not_forall.mp hanch
+                        obtain ⟨hmkMem, hhit⟩ := Classical.not_imp.mp hmk
+                        exact .inr ⟨_, .embeddedAntiAnchoring hmem (.inr hk) hmkMem (Classical.not_not.mp hhit)⟩
       · obtain ⟨f, hf⟩ := Classical.not_forall.mp hexp
         obtain ⟨hmem, h1⟩ := Classical.not_imp.mp hf
         rcases Classical.not_and_iff_not_or_not.mp h1 with hpath | h2
@@ -2669,10 +3305,12 @@ theorem sampleValidCleanRoom_valid : ValidCleanRoomManifest sampleValidCleanRoom
     · refine ⟨safeRelativePath_of_bool (by decide),
         sampleSha256_valid, trivial, by decide,
         no_marker_in_list_of_all_false (by decide),
+        no_marker_in_list_of_all_false (by decide),
         (fun _ => ⟨by decide, no_marker_in_list_of_all_false (by decide)⟩),
         (fun h => by cases h)⟩
     · refine ⟨safeRelativePath_of_bool (by decide),
         sampleSha256Alt_valid, trivial, by decide,
+        no_marker_in_list_of_all_false (by decide),
         no_marker_in_list_of_all_false (by decide),
         (fun h => by cases h),
         (fun h => by cases h)⟩
@@ -3059,6 +3697,129 @@ theorem validateCleanRoom_refuses_unsafe_path_bypasses :
   exact validCleanRoomManifest_and_refusal_disjoint
     ((hf.2 _ List.mem_cons_self m).mp hok)
     (.unsafeExpectedPath hx hunsafe)
+
+theorem validateCleanRoom_refuses_secret_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → mk ∈ secretLeakMarkers →
+        ContainsMarker mk a.content →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem hmk hhit hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.secretLeak hmem hmk hhit)
+
+theorem validateCleanRoom_refuses_public_raw_holdout :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a, m.stageKind = .publicHandoff →
+        a ∈ m.stagedArtifacts → a.kind = .rawHoldoutPayload →
+        f m ≠ .admitted := by
+  intro f hf m a hsk hmem hk hok
+  exact validCleanRoomManifest_and_refusal_disjoint
+    ((hf.2 _ List.mem_cons_self m).mp hok)
+    (.forbiddenStagedKind hmem (by rw [hsk, hk]; exact id))
+
+def samplePriorVerdictManifest (sk : StageKind) : StagedManifest where
+  stageKind := sk
+  expectedFrozenArtifacts := [⟨"prior-verdict-r1.md", .priorRefereeVerdict, sampleSha256⟩]
+  stagedArtifacts :=
+    [ ⟨"prior-verdict-r1.md", .priorRefereeVerdict, sampleSha256,
+        "Round 1 Defect: remove self-assessed scores, unexecuted ranking tables, and prose bangs!"⟩ ]
+  computeLedger := sampleValidCleanRoom.computeLedger
+
+theorem validateCleanRoom_priorRefereeVerdict_admits_quoted_markers :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ sk : StageKind, f (samplePriorVerdictManifest sk) = .admitted := by
+  intro f hf sk
+  cases sk <;> refine (hf.2 _ List.mem_cons_self _).mpr ?_ <;>
+  · refine ⟨by decide, by decide, by decide, ?_, ?_, ?_, by decide, ?_, by decide, by decide, by decide⟩
+    · intro x hx
+      simp only [samplePriorVerdictManifest, List.mem_singleton] at hx
+      subst hx
+      exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide⟩
+    · intro a ha
+      simp only [samplePriorVerdictManifest, List.mem_singleton] at ha
+      subst ha
+      exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide,
+        no_marker_in_list_of_all_false (by decide),
+        no_marker_in_list_of_all_false (by decide),
+        (fun h => by cases h), (fun h => by cases h)⟩
+    · intro x hx a ha _
+      simp only [samplePriorVerdictManifest, List.mem_singleton] at hx ha
+      subst hx; subst ha; exact ⟨rfl, rfl⟩
+    · intro e he
+      simp only [samplePriorVerdictManifest, sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨⟨'r', by decide, by decide⟩, ⟨'e', by decide, by decide⟩⟩
+
+theorem validateCleanRoom_priorRefereeVerdict_refuses_local_path_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → a.kind = .priorRefereeVerdict →
+        mk ∈ localPathMarkers → ContainsMarker mk a.content →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem _ hmk hhit hok
+  exact validateCleanRoom_refuses_local_path_leak f hf m a mk hmem hmk hhit hok
+
+theorem validateCleanRoom_priorRefereeVerdict_refuses_secret_leak :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ m a mk, a ∈ m.stagedArtifacts → a.kind = .priorRefereeVerdict →
+        mk ∈ secretLeakMarkers → ContainsMarker mk a.content →
+        f m ≠ .admitted := by
+  intro f hf m a mk hmem _ hmk hhit hok
+  exact validateCleanRoom_refuses_secret_leak f hf m a mk hmem hmk hhit hok
+
+def sampleCodeSpanManifest (txt : String) : StagedManifest where
+  stageKind := .refereePacket
+  expectedFrozenArtifacts := [⟨"code-doc.md", .narrativeDoc, sampleSha256⟩]
+  stagedArtifacts := [⟨"code-doc.md", .narrativeDoc, sampleSha256, txt⟩]
+  computeLedger := sampleValidCleanRoom.computeLedger
+
+theorem validateCleanRoom_admits_code_span_bang :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ txt, txt ∈ [ "Use `!needExp` when checking flags."
+                   , "Nested `` `!a && !b` `` syntax."
+                   , "```lean\ndef neg (b : Bool) : Bool := !b\n```"
+                   , "~~~sh\nif ! cmd; then exit 1; fi\n~~~"
+                   , "  ```lean\n  !needExp\n  ```\nTarget != arda." ] →
+        HasExclamationFraming txt = false ∧ f (sampleCodeSpanManifest txt) = .admitted := by
+  intro f hf txt htxt
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at htxt
+  rcases htxt with rfl | rfl | rfl | rfl | rfl <;>
+  · refine ⟨by decide, (hf.2 _ List.mem_cons_self _).mpr ?_⟩
+    refine ⟨by decide, by decide, by decide, ?_, ?_, ?_, by decide, ?_, by decide, by decide, by decide⟩
+    · intro x hx
+      simp only [sampleCodeSpanManifest, List.mem_singleton] at hx
+      subst hx
+      exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide⟩
+    · intro a ha
+      simp only [sampleCodeSpanManifest, List.mem_singleton] at ha
+      subst ha
+      exact ⟨safeRelativePath_of_bool (by decide), sampleSha256_valid, trivial, by decide,
+        no_marker_in_list_of_all_false (by decide),
+        no_marker_in_list_of_all_false (by decide),
+        (fun _ => ⟨by decide, no_marker_in_list_of_all_false (by decide)⟩),
+        (fun h => by cases h)⟩
+    · intro x hx a ha _
+      simp only [sampleCodeSpanManifest, List.mem_singleton] at hx ha
+      subst hx; subst ha; exact ⟨rfl, rfl⟩
+    · intro e he
+      simp only [sampleCodeSpanManifest, sampleValidCleanRoom, List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> exact ⟨⟨'r', by decide, by decide⟩, ⟨'e', by decide, by decide⟩⟩
+
+theorem validateCleanRoom_refuses_prose_bang_outside_code :
+    ∀ f : ValidateCleanRoomFn, validateCleanRoomRecord.Meets f →
+      ∀ txt, txt ∈ [ "`!needExp` is a major win!"
+                   , "```lean\n!needExp\n```\nMajor win!"
+                   , "```lean\n!unclosed"
+                   , "Stray ` backtick then win!"
+                   , "Para 1 `\n\nMajor win!\n\nPara 3 `"
+                   , "```!inline``` Major win!" ] →
+        ∀ m a, a ∈ m.stagedArtifacts → a.kind = .narrativeDoc → a.content = txt →
+          f m ≠ .admitted := by
+  intro f hf txt htxt m a hmem hk hcontent hok
+  have hbang : HasExclamationFraming a.content = true := by
+    rw [hcontent]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at htxt
+    rcases htxt with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  exact validateCleanRoom_refuses_exclamation_framing f hf m a hmem hk hbang hok
 
 end CleanRoomAdequacy
 

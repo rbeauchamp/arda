@@ -38,7 +38,6 @@ def readPragmas : String :=
   "PRAGMA busy_timeout=5000; PRAGMA query_only=ON; PRAGMA foreign_keys=ON;"
 
 def schemaDdl : String :=
-  "CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY CHECK(length(trim(run_id)) > 0), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0), round_num INTEGER NOT NULL CHECK(round_num >= 0 AND round_num <= 3), duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0), evidence_ref TEXT NOT NULL CHECK(length(trim(evidence_ref)) > 0)) STRICT; " ++
   "CREATE TABLE IF NOT EXISTS seeds (seed TEXT PRIMARY KEY CHECK(length(seed) >= 1 AND length(seed) <= 20 AND seed NOT GLOB '*[^0-9]*' AND (seed = '0' OR substr(seed, 1, 1) != '0') AND (length(seed) < 20 OR seed <= '18446744073709551615')), namespace TEXT NOT NULL CHECK(namespace IN ('exploratory','blind_holdout','sealed_target')), origin TEXT NOT NULL CHECK(length(trim(origin)) > 0), retired INTEGER NOT NULL CHECK(retired IN (0,1)), campaign_id TEXT NOT NULL CHECK(length(trim(campaign_id)) > 0), CHECK(retired = 0 OR namespace = 'blind_holdout')) STRICT; " ++
   "CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY CHECK(length(trim(source_id)) > 0), revision_pin TEXT NOT NULL CHECK(length(trim(revision_pin)) > 0), state TEXT NOT NULL CHECK(state IN ('unread','abstract_only','read_verified')), provenance_sha256 TEXT, inspected_span TEXT, predates_claim INTEGER NOT NULL CHECK(predates_claim IN (0,1)), CHECK((state = 'read_verified' AND provenance_sha256 IS NOT NULL AND length(provenance_sha256) = 64 AND provenance_sha256 NOT GLOB '*[^0-9a-f]*' AND inspected_span IS NOT NULL AND length(trim(inspected_span)) > 0) OR (state != 'read_verified' AND provenance_sha256 IS NULL AND inspected_span IS NULL))) STRICT;"
 
@@ -170,6 +169,14 @@ def insertSeed (db : DbHandle) (entry : SeedEntry) (retired : Bool) (campaignId 
     throw <| IO.userError s!"cannot retire non-holdout seed in namespace '{formatNamespace entry.seedNamespace}'"
   sqliteExecParams db "INSERT INTO seeds (seed, namespace, origin, retired, campaign_id) VALUES (?, ?, ?, ?, ?);"
     #[.text (toString entry.seed), .text (formatNamespace entry.seedNamespace), .text entry.origin, .int (if retired then 1 else 0), .text campaignId]
+
+def retireSeed (db : DbHandle) (seed : UInt64) : IO Unit := do
+  sqliteExecParams db "UPDATE seeds SET retired = 1 WHERE seed = ? AND namespace = 'blind_holdout' AND retired = 0;"
+    #[.text (toString seed)]
+  let rows ← sqliteQueryParams db "SELECT changes();" #[]
+  match rows.toList with
+  | [#[some "1"]] => pure ()
+  | _ => throw <| IO.userError s!"failed to retire blind_holdout seed '{seed}'"
 
 def loadSources (db : DbHandle) : IO (List PriorArtRecord) := do
   let rows ← sqliteQueryParams db "SELECT source_id, revision_pin, state, provenance_sha256, inspected_span, predates_claim FROM sources ORDER BY source_id;" #[]

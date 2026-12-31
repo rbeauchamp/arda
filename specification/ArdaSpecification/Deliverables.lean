@@ -20,6 +20,12 @@ def validateSeedsDeliverable : Deliverable ValidateSeedsFn where
   answers := []
   keeps := emptyKeeps _
 
+def retireHoldoutSeedsDeliverable : Deliverable RetireHoldoutSeedsFn where
+  record := retireHoldoutSeedsRecord
+  explanation := retireHoldoutSeedsExplained
+  answers := []
+  keeps := emptyKeeps _
+
 def validatePriorArtDeliverable : Deliverable ValidatePriorArtFn where
   record := validatePriorArtRecord
   explanation := validatePriorArtExplained

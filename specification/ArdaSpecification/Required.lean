@@ -46,9 +46,51 @@ noncomputable def validateSeedsRequired : Required validateSeedsDeliverable wher
     , ⟨validateSeeds_refuses_cross_namespace_collision⟩
     , ⟨validateSeeds_refuses_retired_holdout_reuse⟩
     , ⟨validateSeeds_refuses_retired_holdout_dropped⟩
+    , ⟨validateSeeds_admits_retired_only_ledger⟩
+    , ⟨validateSeeds_refuses_completely_empty_ledger⟩
     , ⟨validateSeeds_meets⟩
     , ⟨validateSeeds_fulfilled⟩
     , ⟨validateSeeds_refines⟩ ]
+
+noncomputable def retireHoldoutSeedsRequired : Required retireHoldoutSeedsDeliverable where
+  o2 := retireHoldoutSeeds_o2
+  o2Run := .proved retireHoldoutSeeds_o2Run
+  o3 := retireHoldoutSeeds_o3
+  o4 := retireHoldoutSeeds_o4
+  freedom := RetireHoldoutSeedsFreedom
+  o5 := retireHoldoutSeeds_o5
+  comparison := .cases
+    [ ⟨retire_compare_valid_step⟩
+    , ⟨retire_compare_already_retired_refused⟩
+    , ⟨retire_compare_empty_request_refused⟩
+    , ⟨retire_compare_duplicate_request_refused⟩
+    , ⟨retire_compare_non_holdout_separation⟩ ]
+    "Independent blind formalization (BlindSecondModel) models seed retirement via SeedRegistryStep; concrete cases prove agreement on monotonic retirement transitions, already-retired refusal, empty-request refusal, and duplicate-request refusal, plus explicit separation on ArdaCore restricting retirement strictly to pre-allocated blindHoldout entries."
+  additional :=
+    [ ⟨retireHoldoutSeeds_not_o5_eq⟩
+    , ⟨retireHoldoutSeeds_verdicts⟩
+    , ⟨retireHoldoutSeeds_oPair_whole⟩
+    , ⟨retireHoldoutSeeds_perInput_pairOf⟩
+    , ⟨retireHoldoutSeeds_perInput_oPair⟩
+    , ⟨retireHoldoutSeeds_whole_witnessVerdicts⟩
+    , ⟨retireHoldoutSeeds_extraTest_attack_fails⟩
+    , ⟨retireHoldoutSeeds_refuseGood_attack_fails⟩
+    , ⟨retireHoldoutSeeds_healthy_owed⟩
+    , ⟨retireHoldoutSeeds_positive_model⟩
+    , ⟨retireHoldoutSeeds_negative_model⟩
+    , ⟨retireHoldoutSeeds_outside_healthy⟩
+    , ⟨retireHoldoutSeeds_reason_classified⟩
+    , ⟨retireHoldoutSeeds_admitted_monotone_and_valid⟩
+    , ⟨retireHoldoutSeeds_refuses_empty⟩
+    , ⟨retireHoldoutSeeds_refuses_duplicate_request⟩
+    , ⟨retireHoldoutSeeds_refuses_missing⟩
+    , ⟨retireHoldoutSeeds_refuses_non_holdout⟩
+    , ⟨retireHoldoutSeeds_refuses_already_retired⟩
+    , ⟨retireHoldoutSeeds_refuses_invalid_pre_ledger⟩
+    , ⟨retireHoldoutSeeds_admits_valid_single_and_all_holdout⟩
+    , ⟨retireHoldoutSeeds_meets⟩
+    , ⟨retireHoldoutSeeds_fulfilled⟩
+    , ⟨retireHoldoutSeeds_refines⟩ ]
 
 noncomputable def validatePriorArtRequired : Required validatePriorArtDeliverable where
   o2 := validatePriorArt_o2
@@ -176,8 +218,16 @@ noncomputable def validateCleanRoomRequired : Required validateCleanRoomDelivera
     , ⟨validateCleanRoom_refuses_compute_budget_exceeded⟩
     , ⟨validateCleanRoom_refuses_unsafe_path⟩
     , ⟨validateCleanRoom_refuses_unsafe_path_bypasses⟩
+    , ⟨validateCleanRoom_refuses_secret_leak⟩
+    , ⟨validateCleanRoom_refuses_public_raw_holdout⟩
+    , ⟨validateCleanRoom_priorRefereeVerdict_admits_quoted_markers⟩
+    , ⟨validateCleanRoom_priorRefereeVerdict_refuses_local_path_leak⟩
+    , ⟨validateCleanRoom_priorRefereeVerdict_refuses_secret_leak⟩
+    , ⟨validateCleanRoom_admits_code_span_bang⟩
+    , ⟨validateCleanRoom_refuses_prose_bang_outside_code⟩
     , ⟨validateCleanRoom_meets⟩
     , ⟨validateCleanRoom_fulfilled⟩
-    , ⟨validateCleanRoom_refines⟩ ]
+    , ⟨validateCleanRoom_refines⟩
+    , ⟨validateCleanRoom_dupRunErrs_dedup⟩ ]
 
 end ArdaSpecification.Required
