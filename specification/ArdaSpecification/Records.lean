@@ -12,6 +12,9 @@ open Arda
 
 abbrev ValidateSeedsFn : Type := SeedLedger → CheckVerdict SeedError
 
+abbrev RetireHoldoutSeedsFn : Type :=
+  SeedRetirementRequest → AdmissionResult SeedRetireError SeedLedger
+
 abbrev ValidatePriorArtFn : Type := PriorArtAudit → CheckVerdict PriorArtError
 
 abbrev ValidateCampaignOutcomeFn : Type :=
@@ -313,6 +316,67 @@ def validateSeedsRecord : IntentRecord ValidateSeedsFn where
   vocab :=
     [ ⟨"ValidSeedLedger", SeedLedger, ValidSeedLedger⟩
     , ⟨"SeedRefusal", SeedLedger × SeedError, fun p => SeedRefusal p.1 p.2⟩ ]
+
+def preRetirementLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active
+    retiredHoldoutSeeds := req.retired
+    previousRetiredHoldoutSeeds := req.retired }
+
+def postRetirementLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active.filter fun e => !req.toRetire.contains e.seed
+    retiredHoldoutSeeds := req.retired ++ req.toRetire
+    previousRetiredHoldoutSeeds := req.retired }
+
+def ValidSeedRetirement (req : SeedRetirementRequest) : Prop :=
+  req.toRetire ≠ [] ∧
+  req.toRetire.Nodup ∧
+  ValidSeedLedger (preRetirementLedger req) ∧
+  ValidSeedLedger (postRetirementLedger req) ∧
+  (∀ s ∈ req.toRetire,
+    s ∉ req.retired ∧
+    (∃ e ∈ req.active, e.seed = s) ∧
+    (∀ e ∈ req.active, e.seed = s → e.seedNamespace = .blindHoldout))
+
+inductive SeedRetireRefusal (req : SeedRetirementRequest) : SeedRetireError → Prop where
+  | emptyRetirementRequest :
+      req.toRetire = [] →
+      SeedRetireRefusal req .emptyRetirementRequest
+  | duplicateRetirementRequest {s} :
+      req.toRetire.count s ≥ 2 →
+      SeedRetireRefusal req (.duplicateRetirementRequest s)
+  | alreadyRetired {s} :
+      s ∈ req.toRetire →
+      s ∈ req.retired →
+      SeedRetireRefusal req (.alreadyRetired s)
+  | seedNotFound {s} :
+      s ∈ req.toRetire →
+      (∀ e ∈ req.active, e.seed ≠ s) →
+      SeedRetireRefusal req (.seedNotFound s)
+  | nonHoldoutSeed {s e} :
+      s ∈ req.toRetire →
+      e ∈ req.active →
+      e.seed = s →
+      e.seedNamespace ≠ .blindHoldout →
+      SeedRetireRefusal req (.nonHoldoutSeed s e.seedNamespace)
+  | invalidPreSeedLedger {err} :
+      SeedRefusal (preRetirementLedger req) err →
+      SeedRetireRefusal req (.invalidSeedLedger err)
+  | invalidPostSeedLedger {err} :
+      SeedRefusal (postRetirementLedger req) err →
+      SeedRetireRefusal req (.invalidSeedLedger err)
+
+def retireHoldoutSeedsRecord : IntentRecord RetireHoldoutSeedsFn where
+  shape := .function _ _
+  dom := []
+  props :=
+    [ ⟨"decides_valid_seed_retirement", fun f => ∀ req post,
+        f req = .admitted post ↔ ValidSeedRetirement req ∧ post = postRetirementLedger req⟩
+    , ⟨"refusal_sound", fun f => ∀ req primary extras,
+        f req = .refused primary extras →
+          SeedRetireRefusal req primary ∧ ∀ r ∈ extras, SeedRetireRefusal req r⟩ ]
+  vocab :=
+    [ ⟨"ValidSeedRetirement", SeedRetirementRequest, ValidSeedRetirement⟩
+    , ⟨"SeedRetireRefusal", SeedRetirementRequest × SeedRetireError, fun p => SeedRetireRefusal p.1 p.2⟩ ]
 
 def ValidPriorArtAudit (audit : PriorArtAudit) : Prop :=
   HasNonWhitespace audit.searchScope ∧

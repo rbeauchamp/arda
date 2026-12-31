@@ -263,6 +263,26 @@ def HealthySeedLedger (ledger : SeedLedger) : Prop :=
   (∀ e ∈ ledger.entries, e.seed ∉ ledger.retiredHoldoutSeeds) ∧
   (∀ s ∈ ledger.previousRetiredHoldoutSeeds, s ∈ ledger.retiredHoldoutSeeds)
 
+def preRetireLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active
+    retiredHoldoutSeeds := req.retired
+    previousRetiredHoldoutSeeds := req.retired }
+
+def postRetireLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active.filter fun e => !req.toRetire.contains e.seed
+    retiredHoldoutSeeds := req.retired ++ req.toRetire
+    previousRetiredHoldoutSeeds := req.retired }
+
+def HealthySeedRetirement (req : SeedRetirementRequest) : Prop :=
+  req.toRetire ≠ [] ∧
+  req.toRetire.Nodup ∧
+  HealthySeedLedger (preRetireLedger req) ∧
+  HealthySeedLedger (postRetireLedger req) ∧
+  (∀ s ∈ req.toRetire,
+    s ∉ req.retired ∧
+    (∃ e ∈ req.active, e.seed = s) ∧
+    (∀ e ∈ req.active, e.seed = s → e.seedNamespace = .blindHoldout))
+
 def HealthyPriorArtAudit (audit : PriorArtAudit) : Prop :=
   nonBlankText audit.searchScope ∧
   (∀ r ∈ audit.records, nonBlankText r.sourceId) ∧

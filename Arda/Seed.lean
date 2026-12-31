@@ -81,35 +81,39 @@ def validateSeeds (ledger : SeedLedger) : CheckVerdict SeedError :=
       some (.retiredHoldoutDropped s)
   verdictOfErrors (emptyErrs ++ originErrs ++ dupErrs ++ retiredReuseErrs ++ retiredDropErrs)
 
-def retireHoldoutSeeds (active : List SeedEntry) (retired : List UInt64)
-    (toRetire : List UInt64) : AdmissionResult SeedRetireError SeedLedger :=
-  let emptyErrs := if toRetire.isEmpty then [.emptyRetirementRequest] else []
-  let dupErrs := (duplicateElems toRetire).map .duplicateRetirementRequest
-  let reqErrs := (uniqueElems toRetire).flatMap fun s =>
-    if retired.contains s then
+def preRetirementLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active
+    retiredHoldoutSeeds := req.retired
+    previousRetiredHoldoutSeeds := req.retired }
+
+def postRetirementLedger (req : SeedRetirementRequest) : SeedLedger :=
+  { entries := req.active.filter fun e => !req.toRetire.contains e.seed
+    retiredHoldoutSeeds := req.retired ++ req.toRetire
+    previousRetiredHoldoutSeeds := req.retired }
+
+def retireHoldoutSeeds (req : SeedRetirementRequest) :
+    AdmissionResult SeedRetireError SeedLedger :=
+  let emptyErrs := if req.toRetire.isEmpty then [.emptyRetirementRequest] else []
+  let dupErrs := (duplicateElems req.toRetire).map .duplicateRetirementRequest
+  let reqErrs := (uniqueElems req.toRetire).flatMap fun s =>
+    if req.retired.contains s then
       [.alreadyRetired s]
     else
-      match active.filter (·.seed == s) with
+      match req.active.filter (·.seed == s) with
       | [] => [.seedNotFound s]
       | matched =>
         matched.filterMap fun e =>
           if e.seedNamespace == .blindHoldout then none
           else some (.nonHoldoutSeed s e.seedNamespace)
   let preErrs :=
-    if active.isEmpty && retired.isEmpty then []
+    if req.active.isEmpty && req.retired.isEmpty then []
     else
-      match validateSeeds
-          { entries := active
-            retiredHoldoutSeeds := retired
-            previousRetiredHoldoutSeeds := retired } with
+      match validateSeeds (preRetirementLedger req) with
       | .admitted => []
       | .refused e es => (e :: es).map .invalidSeedLedger
-  let postLedger : SeedLedger :=
-    { entries := active.filter fun e => !toRetire.contains e.seed
-      retiredHoldoutSeeds := retired ++ toRetire
-      previousRetiredHoldoutSeeds := retired }
+  let postLedger := postRetirementLedger req
   let postErrs :=
-    if toRetire.isEmpty then []
+    if req.toRetire.isEmpty then []
     else
       match validateSeeds postLedger with
       | .admitted => []

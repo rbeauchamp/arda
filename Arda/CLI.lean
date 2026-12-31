@@ -107,7 +107,7 @@ def runSeedsRetire (args : List String) : IO UInt32 := do
   let seeds ← IO.ofExcept (parseSeedInput (← readTextArg srcPath))
   let res ← withWriteTx db fun conn => do
     let (active, retired) ← loadSeeds conn
-    let r := Arda.Seed.retireHoldoutSeeds active retired seeds
+    let r := Arda.Seed.retireHoldoutSeeds { active, retired, toRetire := seeds }
     match r with
     | .admitted _ =>
       for s in seeds do retireSeed conn s

@@ -15,6 +15,10 @@ def validateSeedsImplementation : Implementation validateSeedsDeliverable where
   subject := Arda.Seed.validateSeeds
   meets := validateSeeds_meets
 
+def retireHoldoutSeedsImplementation : Implementation retireHoldoutSeedsDeliverable where
+  subject := Arda.Seed.retireHoldoutSeeds
+  meets := retireHoldoutSeeds_meets
+
 def validatePriorArtImplementation : Implementation validatePriorArtDeliverable where
   subject := Arda.Source.validatePriorArt
   meets := validatePriorArt_meets

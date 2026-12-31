@@ -343,134 +343,213 @@ theorem validateSeeds_refines :
     Refines validateSeedsRecord id (fun f => f = Arda.Seed.validateSeeds) := by
   intro f hf; subst hf; exact validateSeeds_fulfilled
 
-theorem retireHoldoutSeeds_admitted_valid
-    (active : List SeedEntry) (retired toRetire : List UInt64) (post : SeedLedger)
-    (hadm : Arda.Seed.retireHoldoutSeeds active retired toRetire = .admitted post) :
-    ValidSeedLedger post ∧
-    toRetire ≠ [] ∧
-    toRetire.Nodup ∧
-    (∀ s ∈ toRetire, s ∉ retired ∧ ∃ e ∈ active, e.seed = s ∧ e.seedNamespace = .blindHoldout) ∧
-    (∀ s ∈ retired, s ∈ post.retiredHoldoutSeeds) ∧
-    (∀ s ∈ toRetire, s ∈ post.retiredHoldoutSeeds) ∧
-    (∀ e ∈ post.entries, e.seed ∉ toRetire) ∧
-    (∀ e ∈ active, e.seed ∉ toRetire → e ∈ post.entries) := by
-  unfold Arda.Seed.retireHoldoutSeeds at hadm
-  rw [admissionOfErrors_eq_admitted_iff] at hadm
-  obtain ⟨herrs, hpost⟩ := hadm
-  simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, flatMap_eq_nil_iff] at herrs
-  obtain ⟨⟨⟨⟨hemp, hdup⟩, hreq⟩, _⟩, hpostErrs⟩ := herrs
-  have hne : toRetire ≠ [] := by
-    cases toRetire with
-    | nil => simp at hemp
-    | cons _ _ => simp
-  have hnodup : toRetire.Nodup := (duplicateElems_eq_nil_iff toRetire).mp hdup
-  have hvalidPost : ValidSeedLedger post := by
-    have hnotEmp : toRetire.isEmpty = false := by cases toRetire with | nil => exact absurd rfl hne | cons _ _ => rfl
-    simp only [hnotEmp, Bool.false_eq_true, ↓reduceIte] at hpostErrs
-    cases hv : Arda.Seed.validateSeeds
-        { entries := active.filter fun e => !toRetire.contains e.seed
-          retiredHoldoutSeeds := retired ++ toRetire
-          previousRetiredHoldoutSeeds := retired } with
-    | admitted =>
-      rw [hpost]
-      exact (validateSeeds_meets.2 _ List.mem_cons_self _).mp hv
-    | refused e es =>
-      rw [hv] at hpostErrs
-      cases hpostErrs
-  have hmemReq : ∀ s ∈ toRetire, s ∉ retired ∧ ∃ e ∈ active, e.seed = s ∧ e.seedNamespace = .blindHoldout := by
-    intro s hs
-    have hsu := hreq s ((mem_uniqueElems_iff toRetire s).mpr hs)
-    cases hret : retired.contains s with
-    | true =>
-      rw [hret] at hsu
-      simp at hsu
-    | false =>
-      have hnotRet : s ∉ retired := fun hm => by rw [List.contains_iff_mem.mpr hm] at hret; cases hret
-      rw [hret] at hsu
-      simp only [Bool.false_eq_true, ↓reduceIte] at hsu
-      cases hfilt : active.filter (·.seed == s) with
-      | nil => simp [hfilt] at hsu
-      | cons e rest =>
-        simp only [hfilt, filterMap_eq_nil_iff] at hsu
-        have heMemFilt : e ∈ active.filter (·.seed == s) := hfilt ▸ List.mem_cons_self
-        obtain ⟨heAct, heSeed⟩ := List.mem_filter.mp heMemFilt
-        have heCheck := hsu e List.mem_cons_self
-        have heNs : e.seedNamespace = .blindHoldout := by
-          cases hns : e.seedNamespace with
-          | blindHoldout => rfl
-          | exploratory => simp [hns] at heCheck
-          | sealedTarget => simp [hns] at heCheck
-        exact ⟨hnotRet, e, heAct, beq_iff_eq.mp heSeed, heNs⟩
-  refine ⟨hvalidPost, hne, hnodup, hmemReq, ?_, ?_, ?_, ?_⟩
-  · intro s hs; rw [hpost]; exact List.mem_append_left _ hs
-  · intro s hs; rw [hpost]; exact List.mem_append_right _ hs
-  · intro e he hmem
-    rw [hpost] at he
-    obtain ⟨_, hnot⟩ := List.mem_filter.mp he
-    rw [List.contains_iff_mem.mpr hmem] at hnot
-    cases hnot
-  · intro e he hnot
-    rw [hpost]
-    have hcf : toRetire.contains e.seed = false :=
-      Bool.eq_false_iff.mpr fun hc => hnot (List.contains_iff_mem.mp hc)
-    exact List.mem_filter.mpr ⟨he, by rw [hcf]; rfl⟩
+theorem preRetirementLedger_eq (req : SeedRetirementRequest) :
+    Arda.Seed.preRetirementLedger req = Records.preRetirementLedger req := rfl
 
-theorem retireHoldoutSeeds_refuses_empty
-    (active : List SeedEntry) (retired : List UInt64) :
-    ∀ post, Arda.Seed.retireHoldoutSeeds active retired [] ≠ .admitted post := by
-  intro post hadm
-  exact (retireHoldoutSeeds_admitted_valid active retired [] post hadm).2.1 rfl
+theorem postRetirementLedger_eq (req : SeedRetirementRequest) :
+    Arda.Seed.postRetirementLedger req = Records.postRetirementLedger req := rfl
 
-theorem retireHoldoutSeeds_refuses_duplicate_request
-    (active : List SeedEntry) (retired toRetire : List UInt64)
-    (hdup : ¬ toRetire.Nodup) :
-    ∀ post, Arda.Seed.retireHoldoutSeeds active retired toRetire ≠ .admitted post := by
-  intro post hadm
-  exact hdup (retireHoldoutSeeds_admitted_valid active retired toRetire post hadm).2.2.1
+theorem retireHoldoutSeeds_meets :
+    retireHoldoutSeedsRecord.Meets Arda.Seed.retireHoldoutSeeds := by
+  refine ⟨(fun _ h => nomatch h), fun prop hp => ?_⟩
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro req post
+    unfold Arda.Seed.retireHoldoutSeeds ValidSeedRetirement
+    rw [admissionOfErrors_eq_admitted_iff, postRetirementLedger_eq]
+    simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, duplicateElems_eq_nil_iff,
+      flatMap_eq_nil_iff]
+    constructor
+    · rintro ⟨⟨⟨⟨⟨hemp, hnodup⟩, hreq⟩, hpre⟩, hpost⟩, hpostEq⟩
+      have hne : req.toRetire ≠ [] := by
+        cases htr : req.toRetire with
+        | nil => simp [htr] at hemp
+        | cons _ _ => simp
+      have hmemReq : ∀ s ∈ req.toRetire,
+          s ∉ req.retired ∧ (∃ e ∈ req.active, e.seed = s) ∧
+          (∀ e ∈ req.active, e.seed = s → e.seedNamespace = .blindHoldout) := by
+        intro s hs
+        have hsu := hreq s ((mem_uniqueElems_iff req.toRetire s).mpr hs)
+        cases hret : req.retired.contains s with
+        | true =>
+          rw [hret] at hsu; simp at hsu
+        | false =>
+          have hnotRet : s ∉ req.retired := fun hm => by rw [List.contains_iff_mem.mpr hm] at hret; cases hret
+          rw [hret] at hsu
+          simp only [Bool.false_eq_true, ↓reduceIte] at hsu
+          cases hfilt : req.active.filter (·.seed == s) with
+          | nil => simp [hfilt] at hsu
+          | cons e0 rest =>
+            simp only [hfilt, filterMap_eq_nil_iff] at hsu
+            have he0Mem : e0 ∈ req.active.filter (·.seed == s) := hfilt ▸ List.mem_cons_self
+            obtain ⟨he0Act, he0Seed⟩ := List.mem_filter.mp he0Mem
+            refine ⟨hnotRet, ⟨e0, he0Act, beq_iff_eq.mp he0Seed⟩, fun e he hseed => ?_⟩
+            have heFilt : e ∈ e0 :: rest := hfilt ▸ List.mem_filter.mpr ⟨he, beq_iff_eq.mpr hseed⟩
+            have hcheck := hsu e heFilt
+            cases hns : e.seedNamespace with
+            | blindHoldout => rfl
+            | exploratory => simp [hns] at hcheck
+            | sealedTarget => simp [hns] at hcheck
+      have hactNe : req.active ≠ [] := by
+        cases htr : req.toRetire with
+        | nil => exact absurd htr hne
+        | cons s0 _ =>
+          obtain ⟨_, ⟨e0, he0Act, _⟩, _⟩ := hmemReq s0 (htr ▸ List.mem_cons_self)
+          intro hnil; rw [hnil] at he0Act; cases he0Act
+      have hpreValid : ValidSeedLedger (Records.preRetirementLedger req) := by
+        have hactNotEmp : req.active.isEmpty = false := by
+          cases ha : req.active with
+          | nil => exact absurd ha hactNe
+          | cons _ _ => rfl
+        simp only [hactNotEmp, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+          preRetirementLedger_eq] at hpre
+        cases hv : Arda.Seed.validateSeeds (Records.preRetirementLedger req) with
+        | admitted => exact (validateSeeds_meets.2 _ List.mem_cons_self _).mp hv
+        | refused e es => rw [hv] at hpre; cases hpre
+      have hpostValid : ValidSeedLedger (Records.postRetirementLedger req) := by
+        have htrNotEmp : req.toRetire.isEmpty = false := by
+          cases htr : req.toRetire with
+          | nil => exact absurd htr hne
+          | cons _ _ => rfl
+        simp only [htrNotEmp, Bool.false_eq_true, ↓reduceIte] at hpost
+        cases hv : Arda.Seed.validateSeeds (Records.postRetirementLedger req) with
+        | admitted => exact (validateSeeds_meets.2 _ List.mem_cons_self _).mp hv
+        | refused e es => rw [hv] at hpost; cases hpost
+      exact ⟨⟨hne, hnodup, hpreValid, hpostValid, hmemReq⟩, hpostEq⟩
+    · rintro ⟨⟨hne, hnodup, hpreValid, hpostValid, hmemReq⟩, hpostEq⟩
+      have htrNotEmp : req.toRetire.isEmpty = false := by
+        cases htr : req.toRetire with
+        | nil => exact absurd htr hne
+        | cons _ _ => rfl
+      refine ⟨⟨⟨⟨⟨?_, hnodup⟩, ?_⟩, ?_⟩, ?_⟩, hpostEq⟩
+      · simp [htrNotEmp]
+      · intro s hsU
+        have hs : s ∈ req.toRetire := (mem_uniqueElems_iff req.toRetire s).mp hsU
+        obtain ⟨hnotRet, ⟨e0, he0Act, he0Seed⟩, hallNs⟩ := hmemReq s hs
+        have hretF : req.retired.contains s = false :=
+          Bool.eq_false_iff.mpr fun hc => hnotRet (List.contains_iff_mem.mp hc)
+        rw [hretF]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        have he0Filt : e0 ∈ req.active.filter (·.seed == s) :=
+          List.mem_filter.mpr ⟨he0Act, beq_iff_eq.mpr he0Seed⟩
+        cases hfilt : req.active.filter (·.seed == s) with
+        | nil => rw [hfilt] at he0Filt; cases he0Filt
+        | cons e1 rest =>
+          rw [filterMap_eq_nil_iff]
+          intro e he
+          have heOrig : e ∈ req.active.filter (·.seed == s) := hfilt ▸ he
+          obtain ⟨heAct, heSeed⟩ := List.mem_filter.mp heOrig
+          have hns := hallNs e heAct (beq_iff_eq.mp heSeed)
+          simp [hns]
+      · rw [preRetirementLedger_eq]
+        have hv : Arda.Seed.validateSeeds (Records.preRetirementLedger req) = .admitted :=
+          (validateSeeds_meets.2 _ List.mem_cons_self _).mpr hpreValid
+        cases (req.active.isEmpty && req.retired.isEmpty) <;> simp [hv]
+      · have hv : Arda.Seed.validateSeeds (Records.postRetirementLedger req) = .admitted :=
+          (validateSeeds_meets.2 _ List.mem_cons_self _).mpr hpostValid
+        simp [htrNotEmp, hv]
+  rcases List.mem_cons.mp hp with rfl | hp
+  · intro req primary extras hres
+    unfold Arda.Seed.retireHoldoutSeeds at hres
+    obtain ⟨hpm, hem⟩ := admissionOfErrors_refused_mem hres
+    have hsound : ∀ err, err ∈
+        ((if req.toRetire.isEmpty then [SeedRetireError.emptyRetirementRequest] else []) ++
+         ((Arda.duplicateElems req.toRetire).map SeedRetireError.duplicateRetirementRequest) ++
+         ((Arda.uniqueElems req.toRetire).flatMap fun s =>
+           if req.retired.contains s then [SeedRetireError.alreadyRetired s]
+           else
+             match req.active.filter (·.seed == s) with
+             | [] => [SeedRetireError.seedNotFound s]
+             | matched =>
+               matched.filterMap fun e =>
+                 if e.seedNamespace == .blindHoldout then none
+                 else some (SeedRetireError.nonHoldoutSeed s e.seedNamespace)) ++
+         (if req.active.isEmpty && req.retired.isEmpty then []
+          else
+            match Arda.Seed.validateSeeds (Arda.Seed.preRetirementLedger req) with
+            | .admitted => []
+            | .refused e es => (e :: es).map SeedRetireError.invalidSeedLedger) ++
+         (if req.toRetire.isEmpty then []
+          else
+            match Arda.Seed.validateSeeds (Arda.Seed.postRetirementLedger req) with
+            | .admitted => []
+            | .refused e es => (e :: es).map SeedRetireError.invalidSeedLedger)) →
+        SeedRetireRefusal req err := by
+      intro err herr
+      simp only [List.mem_append] at herr
+      rcases herr with (((he | hdup) | hreq) | hpre) | hpost
+      · split at he
+        · next hemp =>
+          rw [List.mem_singleton.mp he]
+          exact .emptyRetirementRequest (List.isEmpty_iff.mp hemp)
+        · cases he
+      · obtain ⟨s, hsMem, rfl⟩ := List.mem_map.mp hdup
+        exact .duplicateRetirementRequest ((mem_duplicateElems_iff _ _).mp hsMem)
+      · obtain ⟨s, hsU, hsErr⟩ := List.mem_flatMap.mp hreq
+        have hs : s ∈ req.toRetire := (mem_uniqueElems_iff req.toRetire s).mp hsU
+        cases hret : req.retired.contains s with
+        | true =>
+          rw [hret] at hsErr
+          simp only [↓reduceIte, List.mem_singleton] at hsErr
+          subst hsErr
+          exact .alreadyRetired hs (List.contains_iff_mem.mp hret)
+        | false =>
+          rw [hret] at hsErr
+          simp only [Bool.false_eq_true, ↓reduceIte] at hsErr
+          cases hfilt : req.active.filter (·.seed == s) with
+          | nil =>
+            rw [hfilt] at hsErr
+            rw [List.mem_singleton.mp hsErr]
+            refine .seedNotFound hs fun e heAct hseed => ?_
+            have hmem : e ∈ req.active.filter (·.seed == s) :=
+              List.mem_filter.mpr ⟨heAct, beq_iff_eq.mpr hseed⟩
+            rw [hfilt] at hmem; cases hmem
+          | cons e0 rest =>
+            rw [hfilt] at hsErr
+            obtain ⟨e, heMem, hopt⟩ := List.mem_filterMap.mp hsErr
+            have heOrig : e ∈ req.active.filter (·.seed == s) := hfilt ▸ heMem
+            obtain ⟨heAct, heSeed⟩ := List.mem_filter.mp heOrig
+            split at hopt
+            · cases hopt
+            · next hns =>
+              cases hopt
+              exact .nonHoldoutSeed hs heAct (beq_iff_eq.mp heSeed)
+                (fun h => hns (beq_iff_eq.mpr h))
+      · split at hpre
+        · cases hpre
+        · rw [preRetirementLedger_eq] at hpre
+          cases hv : Arda.Seed.validateSeeds (Records.preRetirementLedger req) with
+          | admitted => rw [hv] at hpre; cases hpre
+          | refused e es =>
+            rw [hv] at hpre
+            obtain ⟨se, hseMem, rfl⟩ := List.mem_map.mp hpre
+            have ⟨hpRef, heRef⟩ :=
+              validateSeeds_meets.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) _ e es hv
+            rcases List.mem_cons.mp hseMem with rfl | hrest
+            · exact .invalidPreSeedLedger hpRef
+            · exact .invalidPreSeedLedger (heRef se hrest)
+      · split at hpost
+        · cases hpost
+        · rw [postRetirementLedger_eq] at hpost
+          cases hv : Arda.Seed.validateSeeds (Records.postRetirementLedger req) with
+          | admitted => rw [hv] at hpost; cases hpost
+          | refused e es =>
+            rw [hv] at hpost
+            obtain ⟨se, hseMem, rfl⟩ := List.mem_map.mp hpost
+            have ⟨hpRef, heRef⟩ :=
+              validateSeeds_meets.2 _ (List.mem_cons_of_mem _ List.mem_cons_self) _ e es hv
+            rcases List.mem_cons.mp hseMem with rfl | hrest
+            · exact .invalidPostSeedLedger hpRef
+            · exact .invalidPostSeedLedger (heRef se hrest)
+    exact ⟨hsound primary hpm, fun r hr => hsound r (hem r hr)⟩
+  exact nomatch hp
 
-theorem retireHoldoutSeeds_refuses_missing
-    (active : List SeedEntry) (retired toRetire : List UInt64) (s : UInt64)
-    (hs : s ∈ toRetire) (hmiss : ∀ e ∈ active, e.seed ≠ s) :
-    ∀ post, Arda.Seed.retireHoldoutSeeds active retired toRetire ≠ .admitted post := by
-  intro post hadm
-  obtain ⟨_, e, heAct, heSeed, _⟩ :=
-    (retireHoldoutSeeds_admitted_valid active retired toRetire post hadm).2.2.2.1 s hs
-  exact hmiss e heAct heSeed
+theorem retireHoldoutSeeds_fulfilled :
+    retireHoldoutSeedsRecord.Fulfilled Arda.Seed.retireHoldoutSeeds :=
+  fun _ => retireHoldoutSeeds_meets.2
 
-theorem retireHoldoutSeeds_refuses_non_holdout
-    (active : List SeedEntry) (retired toRetire : List UInt64) (s : UInt64) (e : SeedEntry)
-    (hs : s ∈ toRetire) (he : e ∈ active) (hseed : e.seed = s)
-    (hns : e.seedNamespace ≠ .blindHoldout) :
-    ∀ post, Arda.Seed.retireHoldoutSeeds active retired toRetire ≠ .admitted post := by
-  intro post hadm
-  unfold Arda.Seed.retireHoldoutSeeds at hadm
-  rw [admissionOfErrors_eq_admitted_iff] at hadm
-  obtain ⟨herrs, _⟩ := hadm
-  simp only [List.append_eq_nil_iff, flatMap_eq_nil_iff] at herrs
-  have hsu := herrs.1.1.2 s ((mem_uniqueElems_iff toRetire s).mpr hs)
-  cases hret : retired.contains s with
-  | true =>
-    rw [hret] at hsu
-    simp at hsu
-  | false =>
-    rw [hret] at hsu
-    simp only [Bool.false_eq_true, ↓reduceIte] at hsu
-    have heFilt : e ∈ active.filter (·.seed == s) := List.mem_filter.mpr ⟨he, beq_iff_eq.mpr hseed⟩
-    cases hfilt : active.filter (·.seed == s) with
-    | nil => rw [hfilt] at heFilt; cases heFilt
-    | cons e0 rest =>
-      rw [hfilt] at hsu heFilt
-      have hbad := (filterMap_eq_nil_iff _ _).mp hsu e heFilt
-      have hbf : (e.seedNamespace == .blindHoldout) = false := beq_eq_false_iff_ne.mpr hns
-      rw [hbf] at hbad
-      cases hbad
-
-theorem retireHoldoutSeeds_refuses_already_retired
-    (active : List SeedEntry) (retired toRetire : List UInt64) (s : UInt64)
-    (hs : s ∈ toRetire) (hret : s ∈ retired) :
-    ∀ post, Arda.Seed.retireHoldoutSeeds active retired toRetire ≠ .admitted post := by
-  intro post hadm
-  exact (retireHoldoutSeeds_admitted_valid active retired toRetire post hadm).2.2.2.1 s hs |>.1 hret
+theorem retireHoldoutSeeds_refines :
+    Refines retireHoldoutSeedsRecord id (fun f => f = Arda.Seed.retireHoldoutSeeds) := by
+  intro f hf; subst hf; exact retireHoldoutSeeds_fulfilled
 
 end SeedRefinement
 
@@ -2089,6 +2168,10 @@ theorem nodup_map_of_inj {α β : Type} {f : α → β} (hinj : ∀ a b, f a = f
 
 theorem validateCleanRoom_dupRunErrs_dedup :
     (∀ xs : List String, ((Arda.duplicateElems xs).map CleanRoomError.duplicateComputeRunId).Nodup) ∧
+    (∀ (xs : List String) (rid : String),
+      CleanRoomError.duplicateComputeRunId rid ∈
+          (Arda.duplicateElems xs).map CleanRoomError.duplicateComputeRunId ↔
+        xs.count rid ≥ 2) ∧
     Arda.Hygiene.validateCleanRoom
       { sampleValidCleanRoom with
         computeLedger :=
@@ -2096,9 +2179,16 @@ theorem validateCleanRoom_dupRunErrs_dedup :
             rawEvidenceTotalMs := 2000
             budgetCapMs := 10000 } } =
       .refused (.duplicateComputeRunId "run-01") [] := by
-  refine ⟨fun xs => ?_, by decide +kernel⟩
-  exact nodup_map_of_inj (fun _ _ h => CleanRoomError.duplicateComputeRunId.inj h)
-    (duplicateElems_nodup xs)
+  refine ⟨fun xs => ?_, fun xs rid => ?_, by decide +kernel⟩
+  · exact nodup_map_of_inj (fun _ _ h => CleanRoomError.duplicateComputeRunId.inj h)
+      (duplicateElems_nodup xs)
+  · constructor
+    · intro hm
+      obtain ⟨r, hr, heq⟩ := List.mem_map.mp hm
+      cases CleanRoomError.duplicateComputeRunId.inj heq
+      exact (mem_duplicateElems_iff xs rid).mp hr
+    · intro hge
+      exact List.mem_map.mpr ⟨rid, (mem_duplicateElems_iff xs rid).mpr hge, rfl⟩
 
 end CleanRoomRefinement
 

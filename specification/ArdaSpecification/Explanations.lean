@@ -75,6 +75,83 @@ def validateSeedsExplained : Explanation validateSeedsRecord where
             freedom := "Fixes monotonic holdout retirement across campaigns." }
         settled := .unsettled } ]
 
+def retireHoldoutSeedsExplained : Explanation retireHoldoutSeedsRecord where
+  shape :=
+    { requires := "retireHoldoutSeeds is a total pure function from SeedRetirementRequest to AdmissionResult SeedRetireError SeedLedger."
+      rulesOut := "Subjects with side effects, partiality, or another signature."
+      allows := "Any total pure function of type SeedRetirementRequest -> AdmissionResult SeedRetireError SeedLedger."
+      freedom := "Fixes only the pure function signature." }
+  dom := []
+  props :=
+    [ { requires := "For every request req and ledger post, decides_valid_seed_retirement requires f req = AdmissionResult.admitted post iff ValidSeedRetirement req and post = postRetirementLedger req: toRetire is non-empty and duplicate-free, both preRetirementLedger req and postRetirementLedger req satisfy ValidSeedLedger, and every seed in toRetire is absent from retired and present in active strictly in namespace blindHoldout."
+        rulesOut := "Admitting empty or duplicate retirement requests, missing seeds, non-blindHoldout seeds, already-retired seeds, corrupt pre-retirement ledgers, invalid post-retirement ledgers, or returning a post-ledger other than postRetirementLedger req; or refusing a valid holdout retirement transition (including retiring the last remaining active holdout seed into a retired-only ledger)."
+        allows := "Any total validator returning admitted (postRetirementLedger req) on every valid holdout retirement request and refused on every invalid request."
+        freedom := "Fixes acceptance and emitted post-retirement SeedLedger uniquely on every SeedRetirementRequest." }
+    , { requires := "For every request req and refused verdict (primary, extras), refusal_sound requires SeedRetireRefusal req primary and SeedRetireRefusal req r for every r in extras."
+        rulesOut := "Fabricating a SeedRetireError whose defect does not hold of req, either as primary or in extras."
+        allows := "Returning any non-empty list of holding SeedRetireRefusal diagnostics when multiple defects hold simultaneously."
+        freedom := "Choice of primary and extra SeedRetireError diagnostics among holding defects on invalid requests (RetireHoldoutSeedsFreedom)." } ]
+  vocab :=
+    [ { requires := "ValidSeedRetirement holds iff toRetire is non-empty and Nodup, both pre- and post-retirement ledgers satisfy ValidSeedLedger, and every requested seed is an active blindHoldout seed not already retired."
+        rulesOut := "Empty/duplicate retirement requests, retiring missing/non-holdout/already-retired seeds, or retiring against an invalid seed ledger."
+        allows := "Any valid atomic transition of pre-allocated blindHoldout seeds into retiredHoldoutSeeds."
+        freedom := "Predicate defining exact holdout-retirement admissibility." }
+    , { requires := "SeedRetireRefusal holds of (req, err) iff err is one of the six closed SeedRetireError constructors (backed by seven closed refusal cases covering pre- and post-ledger SeedRefusal) and its exact defect holds of req."
+        rulesOut := "Unfounded retirement refusal reasons."
+        allows := "Any holding SeedRetireError constructor on an invalid request."
+        freedom := "Predicate defining grounded holdout-retirement refusal diagnostics." } ]
+  restatement := .unconfirmed
+  consequences :=
+    [ { consequence := ⟨"admitted retirement preserves monotonic holdout history and valid pre/post ledgers", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (post : SeedLedger),
+            f req = .admitted post →
+              ValidSeedLedger (preRetirementLedger req) ∧
+              ValidSeedLedger post ∧
+              req.toRetire ≠ [] ∧
+              req.toRetire.Nodup ∧
+              (∀ s ∈ req.retired, s ∈ post.retiredHoldoutSeeds) ∧
+              (∀ s ∈ req.toRetire, s ∈ post.retiredHoldoutSeeds) ∧
+              (∀ e ∈ post.entries, e.seed ∉ req.toRetire) ∧
+              (∀ e ∈ req.active, e.seed ∉ req.toRetire → e ∈ post.entries)⟩
+        holds := retireHoldoutSeeds_admitted_monotone_and_valid
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord admits only monotonic transitions over valid pre- and post-ledgers that remove retired seeds from active entries and preserve untouched entries."
+            rulesOut := "Dropping prior retired seeds, leaving retired seeds active, or corrupting unrelated active entries."
+            allows := "Admitting exact monotonic postRetirementLedger transitions."
+            freedom := "Fixes monotonic transition semantics on admission." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses retiring non-holdout seed", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (s : UInt64) (e : SeedEntry) (post : SeedLedger),
+            s ∈ req.toRetire → e ∈ req.active → e.seed = s →
+            e.seedNamespace ≠ .blindHoldout → f req ≠ .admitted post⟩
+        holds := retireHoldoutSeeds_refuses_non_holdout
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord refuses retiring any exploratory or sealedTarget seed."
+            rulesOut := "Marking exploratory or sealedTarget seeds retired."
+            allows := "Refusing with nonHoldoutSeed or another holding SeedRetireRefusal."
+            freedom := "Fixes strict blindHoldout-only retirement." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses retiring already-retired holdout seed", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (s : UInt64) (post : SeedLedger),
+            s ∈ req.toRetire → s ∈ req.retired → f req ≠ .admitted post⟩
+        holds := retireHoldoutSeeds_refuses_already_retired
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord refuses retiring any seed already listed in retired."
+            rulesOut := "Silently re-retiring previously spent holdout seeds."
+            allows := "Refusing with alreadyRetired or another holding SeedRetireRefusal."
+            freedom := "Fixes fail-closed double-retirement refusal." }
+        settled := .unsettled }
+    , { consequence := ⟨"refuses invalid pre-retirement seed ledger", .entailment,
+          fun f => ∀ (req : SeedRetirementRequest) (err : SeedError) (post : SeedLedger),
+            SeedRefusal (preRetirementLedger req) err → f req ≠ .admitted post⟩
+        holds := retireHoldoutSeeds_refuses_invalid_pre_ledger
+        gloss :=
+          { requires := "Any subject meeting retireHoldoutSeedsRecord refuses retirement whenever preRetirementLedger req fails ValidSeedLedger."
+            rulesOut := "Hiding pre-existing ledger corruption (blank origins, duplicate seeds, cross-namespace collisions) during retirement."
+            allows := "Refusing with invalidSeedLedger or another holding SeedRetireRefusal."
+            freedom := "Fixes fail-closed pre-state ledger validation." }
+        settled := .unsettled } ]
+
 def validatePriorArtExplained : Explanation validatePriorArtRecord where
   shape :=
     { requires := "validatePriorArt is a total pure function from PriorArtAudit to CheckVerdict PriorArtError."

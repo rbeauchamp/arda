@@ -30,6 +30,7 @@ deriving instance LeanIntent.HasCode for Arda.CampaignOutcomeProposal
 deriving instance LeanIntent.HasCode for Arda.SeedNamespace
 deriving instance LeanIntent.HasCode for Arda.SeedEntry
 deriving instance LeanIntent.HasCode for Arda.SeedLedger
+deriving instance LeanIntent.HasCode for Arda.SeedRetirementRequest
 deriving instance LeanIntent.HasCode for Arda.ComputeEntry
 deriving instance LeanIntent.HasCode for Arda.ComputeLedger
 deriving instance LeanIntent.HasCode for Arda.StageKind

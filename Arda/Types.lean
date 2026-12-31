@@ -166,6 +166,12 @@ structure SeedLedger where
   previousRetiredHoldoutSeeds : List UInt64
   deriving @[expose] DecidableEq, @[expose] Repr
 
+structure SeedRetirementRequest where
+  active : List SeedEntry
+  retired : List UInt64
+  toRetire : List UInt64
+  deriving @[expose] DecidableEq, @[expose] Repr
+
 structure ComputeEntry where
   runId : String
   evidenceRef : String
