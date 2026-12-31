@@ -2,11 +2,37 @@
 
 ## Plain-English Overview
 
-This changelog tracks every notable release of `arda` (*Autonomous Research and Development Agent*) so researchers and downstream tools can see what changed, what was verified on primary evidence, and which tagged version to pin. Release `v0.1.0` delivered `arda`'s Stage-0 foundation: a clear scientific-method contract that separates real discoveries from prior art or tuning, an install-and-go Antigravity plugin with zero custom framework software, a full-text primary-source literature audit, live zero-install checks of our riskiest tooling and mathematical assumptions, and hardened automated versioned releases. Release `v0.2.0` adds `arda`'s first earned, formally verified core library and thin native command-line tool for shared seed ledgers, prior-art tracking, outcome admission checks, and read-only blind-referee staging, shipped as signed multi-platform releases.
+This changelog tracks every notable release of `arda` (*Autonomous Research and Development Agent*) so researchers and downstream tools can see what changed, what was verified on primary evidence, and which tagged version to pin. Release `v0.1.0` delivered `arda`'s Stage-0 foundation: a clear scientific-method contract that separates real discoveries from prior art or tuning, an install-and-go Antigravity plugin with zero custom framework software, a full-text primary-source literature audit, live zero-install checks of our riskiest tooling and mathematical assumptions, and hardened automated versioned releases. Release `v0.2.0` added `arda`'s first earned, formally verified core library and thin native command-line tool for shared seed ledgers, prior-art tracking, outcome admission checks, and read-only blind-referee staging, shipped as signed multi-platform releases. Release `v0.2.1` resolves three workflow friction points uncovered during live research campaigns: atomic retirement of spent blind-holdout seeds, accurate clean-room staging for code snippets and prior referee verdicts alongside credential-leak blocking, and a streamlined two-table store with self-documenting CLI help.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.1] - 2026-12-31
+
+This patch release smooths out three practical friction points from live `arda` research campaigns while expanding formal proof coverage to five verified `ArdaCore` deliverables (`#25`, closing `#22`, `#23`, and `#24`).
+
+### Added
+
+- **Atomic Blind-Holdout Seed Retirement & Fifth `LeanIntent` Deliverable (`#22`, `#25`):**
+  - Added pure `Arda.Seed.retireHoldoutSeeds` and CLI commands `arda seeds retire` and `arda seeds import --retire-holdout` so spent blind-holdout seeds retire monotonically in one fail-closed transaction, and updated `Arda.Seed.validateSeeds` to admit retired-only holdout ledgers.
+  - Added the fifth isolated `LeanIntent` specification deliverable (`retireHoldoutSeedsRecord`) in `specification/ArdaSpecification/` with full adequacy, blind-model comparison, refinement, and strict execution-reachability proofs (`records=5`, `executed=5`, `library_not_run=0`).
+- **Self-Documenting Subcommand Help & Summary Counts (`#24`, `#25`):**
+  - Added `Arda/Help.lean` providing `arda <subcommand> --help` with exact usage, JSON input schemas, and allowed enum values, and added single-line `ADMITTED` count summaries on `seeds` and `sources` commands.
+
+### Changed
+
+- **Two-Table SQLite Store, Optional `--audit`, and Outcome-2 Default (`#24`, `#25`):**
+  - Removed the unused `runs` table from `Arda/Store.lean` to leave a clean 2-table (`seeds`, `sources`) SQLite WAL schema while staying compatible with existing databases.
+  - Made `--audit` optional on `arda sources check` so persisted prior-art sources can be validated directly without supplying a separate audit file.
+  - Documented the `1`-referee default paired with script-generated raw-data summary tables for Outcome 2 (**Proved Obstruction or Negative Lesson**) in [skills/arda/SKILL.md](skills/arda/SKILL.md) and clarified human-readable role labels in [skills/arda/templates/campaign-remit.md](skills/arda/templates/campaign-remit.md).
+
+### Fixed
+
+- **Clean-Room Hygiene False Positives, Secret-Leak Guards & Deduplicated Diagnostics (`#23`, `#25`):**
+  - Made `Arda.Hygiene.hasExclamationFraming` code-span- and closed-fence-aware so exclamation marks inside inline code or fenced blocks no longer trigger anti-anchoring rejections, and adjusted wording in [skills/arda/templates/referee-packet.md](skills/arda/templates/referee-packet.md) to avoid self-matching prohibited markers.
+  - Added `ArtifactKind.priorRefereeVerdict` so unedited prior-round referee verdicts carry forward verbatim without false anti-anchoring rejections while still enforcing secret-leak (`HygieneViolation.secretLeak`) and machine-local path checks across all staged files.
+  - Deduplicated repeated compute-run diagnostics reported by `Arda.Hygiene.validateCleanRoom`.
 
 ## [0.2.0] - 2026-12-28
 
@@ -44,7 +70,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Added tag-triggered source-only GitHub Release automation (`.github/workflows/release.yml`) reusing `.github/workflows/check.yml` via `workflow_call`, enforcing strict SemVer `v<MAJOR.MINOR.PATCH>` tags, `plugin.json` version parity, exact `origin/main` ancestry, and unique remote tag binding before publishing via `gh release create --generate-notes --verify-tag` with scoped minimal permissions, SHA-pinned `actions/checkout` (`persist-credentials: false`), zero Python, and zero third-party release actions.
   - Added the Latest Release badge and direct links to the landed Stage-0 research reports and release history in [README.md](README.md).
 
-[Unreleased]: https://github.com/rbeauchamp/arda/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/rbeauchamp/arda/compare/v0.2.1...HEAD
+
+[0.2.1]: https://github.com/rbeauchamp/arda/compare/v0.2.0...v0.2.1
 
 [0.2.0]: https://github.com/rbeauchamp/arda/releases/tag/v0.2.0
 

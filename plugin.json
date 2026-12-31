@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "arda",
   "displayName": "ARDA",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Autonomous research toolkit and scientific-method discipline enforcing explicit remit admission, monotonic primary-source prior-art reading, 0-bit one-shot blind holdouts, clean-room paired blind refereeing, and honest three-way outcomes.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

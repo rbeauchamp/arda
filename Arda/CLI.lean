@@ -14,7 +14,7 @@ open Arda.Json
 open Arda.Sha256
 open Arda.Store
 
-def toolVersion : String := "0.2.0"
+def toolVersion : String := "0.2.1"
 
 def readTextArg (path : String) : IO String := do
   if path == "-" then (← IO.getStdin).readToEnd else IO.FS.readFile path
